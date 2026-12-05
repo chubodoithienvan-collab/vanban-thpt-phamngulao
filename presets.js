@@ -21,7 +21,7 @@ const CHUC_VU_PRESETS = {
     {
       label: "HIỆU TRƯỞNG",
       value: "HIỆU TRƯỞNG",
-      signers: ["Bùi Văn Hiền"]
+      signers: ["Hiệu trưởng THPT Phạm Ngũ Lão"]
     },
     {
       label: "KT. HIỆU TRƯỞNG / PHÓ HIỆU TRƯỞNG",
@@ -43,17 +43,17 @@ const CHUC_VU_PRESETS = {
     {
       label: "BÍ THƯ",
       value: "BÍ THƯ",
-      signers: ["Bí thư Đảng ủy"]
+      signers: ["Bí thư Chi bộ / Đảng ủy"]
     },
     {
       label: "PHÓ BÍ THƯ",
       value: "PHÓ BÍ THƯ",
-      signers: ["Phó Bí thư Đảng ủy"]
+      signers: ["Phó Bí thư Chi bộ / Đảng ủy"]
     },
     {
-      label: "T/M ĐẢNG ỦY — BÍ THƯ",
+      label: "T/M ĐẢNG ỦY / CHI ỦY — BÍ THƯ",
       value: "T/M ĐẢNG ỦY\nBÍ THƯ",
-      signers: ["Bí thư Đảng ủy"]
+      signers: ["Bí thư Chi bộ / Đảng ủy"]
     },
     {
       label: "-- Tự nhập chức vụ khác --",
@@ -86,6 +86,11 @@ const CHUC_VU_PRESETS = {
       label: "BÍ THƯ ĐOÀN TRƯỜNG",
       value: "BÍ THƯ",
       signers: ["Đoàn Thanh Tùng"]
+    },
+    {
+      label: "PHÓ BÍ THƯ ĐOÀN TRƯỜNG",
+      value: "PHÓ BÍ THƯ",
+      signers: ["Lê Thị Thuỳ Giang"]
     },
     {
       label: "-- Tự nhập chức vụ khác --",
