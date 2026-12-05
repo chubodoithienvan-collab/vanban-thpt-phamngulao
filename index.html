@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hệ thống Soạn thảo Văn bản Nội bộ - Trường THPT Phạm Ngũ Lão</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body {
+      background-color: #f1f4f8;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    }
+    .main-card {
+      max-width: 980px;
+      margin: 24px auto;
+      border-radius: 12px;
+      box-shadow: 0 6px 24px rgba(13, 71, 161, 0.09);
+      border: none;
+    }
+    .card-header {
+      background: linear-gradient(135deg, #0d47a1, #1565c0);
+      color: #ffffff;
+      border-radius: 12px 12px 0 0 !important;
+      padding: 20px;
+    }
+    .nav-tabs .nav-link {
+      font-weight: 600;
+      color: #495057;
+      padding: 12px 20px;
+    }
+    .nav-tabs .nav-link.active {
+      color: #0d47a1;
+      border-bottom: 3px solid #0d47a1;
+    }
+    .drop-zone {
+      border: 2px dashed #1565c0;
+      border-radius: 10px;
+      padding: 36px;
+      text-align: center;
+      background: #f8fbff;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .drop-zone:hover {
+      background: #e3f2fd;
+    }
+    .loader {
+      display: none;
+    }
+
+    /* Khung xem trước mô phỏng trang A4 */
+    .preview-wrapper {
+      background: #dfe4ea;
+      padding: 24px 12px;
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    .a4-preview-page {
+      width: 794px;
+      min-height: 1123px;
+      margin: 0 auto;
+      background: #ffffff;
+      color: #000000;
+      font-family: "Times New Roman", Times, serif;
+      font-size: 14pt;
+      line-height: 1.35;
+      padding: 75px 57px 75px 113px; /* Trên 20mm, Phải 15mm, Dưới 20mm, Trái 30mm */
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+      box-sizing: border-box;
+      transform-origin: top center;
+    }
+    .nd30-header-table,
+    .nd30-footer-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 14px;
+    }
+    .nd30-header-table td {
+      width: 50%;
+      vertical-align: top;
+      text-align: center;
+      padding: 0 4px;
+    }
+    .nd30-line-short {
+      display: inline-block;
+      border-top: 1.5px solid #000;
+      width: 80px;
+      margin: 4px 0;
+    }
+    .nd30-line-long {
+      display: inline-block;
+      border-top: 1.5px solid #000;
+      width: 150px;
+      margin: 4px 0;
+    }
+    .nd30-title {
+      text-align: center;
+      font-weight: bold;
+      font-size: 14pt;
+      margin-top: 14px;
+      margin-bottom: 4px;
+    }
+    .nd30-trich-yeu {
+      text-align: center;
+      font-weight: bold;
+      font-size: 14pt;
+      margin-bottom: 6px;
+    }
+    .nd30-kinh-gui {
+      text-align: center;
+      font-size: 14pt;
+      margin-top: 8px;
+      margin-bottom: 12px;
+    }
+    .nd30-para {
+      text-align: justify;
+      text-indent: 1.27cm;
+      font-size: 14pt;
+      margin-top: 0;
+      margin-bottom: 8px;
+    }
+    .nd30-para-bold {
+      font-weight: bold;
+    }
+    .nd30-footer-table {
+      margin-top: 22px;
+    }
+    .nd30-footer-left {
+      width: 52%;
+      vertical-align: top;
+      text-align: left;
+      font-size: 11pt;
+    }
+    .nd30-footer-right {
+      width: 48%;
+      vertical-align: top;
+      text-align: center;
+      font-size: 13pt;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="card main-card">
+    <div class="card-header text-center">
+      <h4 class="mb-1 fw-bold">HỆ THỐNG SOẠN THẢO VĂN BẢN NỘI BỘ</h4>
+      <div class="fw-semibold text-uppercase">TRƯỜNG THPT PHẠM NGŨ LÃO</div>
+      <small class="opacity-90">Tự động hóa định dạng, đánh số trang từ trang 2 &amp; xuất file theo Nghị định 30/2020/NĐ-CP</small>
+    </div>
+
+    <div class="card-body p-4">
+      <ul class="nav nav-tabs mb-4" id="myTab" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" id="upload-tab" data-bs-toggle="tab" data-bs-target="#upload" type="button">
+            📂 1. Chuẩn hóa File Word / Excel có sẵn
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="raw-tab" data-bs-toggle="tab" data-bs-target="#raw" type="button">
+            ✍️ 2. Nhập nội dung thô &amp; Xem trước
+          </button>
+        </li>
+      </ul>
+
+      <div class="tab-content" id="myTabContent">
+        <!-- TAB 1: CHUẨN HÓA FILE CÓ SẴN -->
+        <div class="tab-pane fade show active" id="upload" role="tabpanel">
+          <div class="drop-zone" onclick="document.getElementById('fileInput').click()">
+            <h5 class="text-primary mb-2">Nhấn để chọn file Word (.docx) hoặc Excel (.xlsx)</h5>
+            <p class="text-muted mb-0" id="fileNameDisplay">
+              Hệ thống căn lề A4 (30-15-20-20mm), ép font Times New Roman, căn đều 2 bên và đánh số trang từ trang số 2.
+            </p>
+            <input type="file" id="fileInput" accept=".doc,.docx,.xls,.xlsx" style="display:none" onchange="handleFileSelect(this)">
+          </div>
+
+          <div class="text-center mt-4">
+            <button class="btn btn-primary btn-lg px-5" id="btnProcessFile" onclick="uploadAndFormat()" disabled>
+              ⚙️ Tự động chuẩn hóa &amp; Tải về
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 2: NHẬP NỘI DUNG THÔ -->
+        <div class="tab-pane fade" id="raw" role="tabpanel">
+          <div class="alert alert-light border d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <span class="fw-bold text-primary">Chọn mẫu đầu văn bản:</span>
+            <div class="btn-group" role="group">
+              <button type="button" class="btn btn-outline-primary active" id="btnModeTruong" onclick="setDonViPreset('TRUONG')">
+                🏫 Văn bản Trường
+              </button>
+              <button type="button" class="btn btn-outline-primary" id="btnModeDang" onclick="setDonViPreset('DANG')">
+                🚩 Văn bản Đảng
+              </button>
+              <button type="button" class="btn btn-outline-success" id="btnModeDoan" onclick="setDonViPreset('DOAN')">
+                🎗️ Văn bản Đoàn trường
+              </button>
+            </div>
+          </div>
+
+          <!-- Bản nháp tự động & Mẫu hay dùng -->
+          <div class="card bg-light border-0 mb-3">
+            <div class="card-body py-2 px-3">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <small class="text-muted fw-semibold" id="draftStatusText">💾 Bản nháp tự động: Sẵn sàng</small>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearDraftForm()">
+                  🗑️ Xóa nháp &amp; Làm mới form
+                </button>
+              </div>
+              <div class="row g-2 align-items-center">
+                <div class="col-md-5">
+                  <input type="text" class="form-control form-control-sm" id="templateNameInput"
+                         placeholder="Tên mẫu hay dùng (VD: Kế hoạch Đoàn trường)...">
+                </div>
+                <div class="col-md-3 d-grid">
+                  <button type="button" class="btn btn-sm btn-primary" onclick="saveCurrentAsTemplate()">
+                    ⭐ Lưu thành mẫu mới
+                  </button>
+                </div>
+                <div class="col-md-4">
+                  <div class="input-group input-group-sm">
+                    <select class="form-select" id="savedTemplatesSelect">
+                      <option value="">-- Chọn mẫu đã lưu --</option>
+                    </select>
+                    <button type="button" class="btn btn-success" onclick="loadSelectedTemplate()">Nạp</button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="deleteSelectedTemplate()" title="Xóa mẫu">✕</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <form id="rawForm">
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label fw-bold">Cơ quan chủ quản (Cấp trên)</label>
+                <input type="text" class="form-control" id="cqChuQuan" value="SỞ GIÁO DỤC VÀ ĐÀO TẠO HẢI PHÒNG">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label fw-bold">Cơ quan ban hành văn bản</label>
+                <input type="text" class="form-control" id="cqBanHanh" value="TRƯỜNG TRUNG HỌC PHỔ THÔNG PHẠM NGŨ LÃO">
+              </div>
+
+              <div class="col-md-4">
+                <label class="form-label fw-bold">Loại văn bản</label>
+                <select class="form-select" id="loaiVanBan">
+                  <option value="KẾ HOẠCH">KẾ HOẠCH</option>
+                  <option value="BÁO CÁO">BÁO CÁO</option>
+                  <option value="TỜ TRÌNH">TỜ TRÌNH</option>
+                  <option value="CÔNG VĂN">CÔNG VĂN</option>
+                  <option value="QUYẾT ĐỊNH">QUYẾT ĐỊNH</option>
+                  <option value="THÔNG BÁO">THÔNG BÁO</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-bold">Số và ký hiệu</label>
+                <input type="text" class="form-control" id="soHieu" placeholder="VD: 125/KH-THPTPNL">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-bold">Địa danh, ngày tháng</label>
+                <input type="text" class="form-control" id="diaDanhNgay" value="Hải Phòng, ngày 05 tháng 12 năm 2026">
+              </div>
+
+              <div class="col-12">
+                <label class="form-label fw-bold">Trích yếu nội dung văn bản</label>
+                <input type="text" class="form-control" id="trichYeu" placeholder="VD: Tổ chức hoạt động ngoại khóa...">
+              </div>
+
+              <div class="col-12">
+                <label class="form-label fw-bold">Kính gửi (Nếu có)</label>
+                <input type="text" class="form-control" id="kinhGui" placeholder="VD: Ban Giám hiệu trường THPT Phạm Ngũ Lão;">
+              </div>
+
+              <div class="col-12">
+                <label class="form-label fw-bold">Nội dung thô (Mỗi đoạn xuống dòng một lần)</label>
+                <textarea class="form-control" id="noiDung" rows="7" placeholder="Dán nội dung thô vào đây..."></textarea>
+              </div>
+
+              <div class="col-md-6">
+                <label class="form-label fw-bold">Nơi nhận (Mỗi nơi nhận một dòng)</label>
+                <textarea class="form-control" id="noiNhan" rows="5">- Như trên;
+- Ban Giám hiệu (để b/c);
+- Các tổ chuyên môn (để t/h);
+- Lưu: VT.</textarea>
+              </div>
+
+              <div class="col-md-6">
+                <label class="form-label fw-bold">1. Chọn nhanh quyền hạn / chức vụ</label>
+                <select class="form-select mb-2" id="presetChucVu" onchange="onChucVuChange(); updateLivePreview(); scheduleAutoSaveDraft();"></select>
+
+                <label class="form-label fw-bold">2. Chọn nhanh họ tên người ký tương ứng</label>
+                <select class="form-select mb-2" id="presetNguoiKy" onchange="onNguoiKyChange(); updateLivePreview(); scheduleAutoSaveDraft();"></select>
+
+                <label class="form-label fw-bold">Quyền hạn, chức vụ (hiển thị trên văn bản)</label>
+                <textarea class="form-control mb-2" id="chucVuKy" rows="2"></textarea>
+
+                <label class="form-label fw-bold">Họ và tên người ký</label>
+                <input type="text" class="form-control" id="nguoiKy" placeholder="Nhập hoặc chọn họ tên người ký">
+              </div>
+            </div>
+
+            <div class="text-center mt-4 d-flex flex-wrap justify-content-center gap-2">
+              <button type="button" class="btn btn-outline-primary btn-lg" onclick="updateLivePreview()">
+                👁️ Làm mới xem trước
+              </button>
+              <button type="button" class="btn btn-success btn-lg" id="btnExportDocx" onclick="createFromRaw('docx')">
+                📄 Xuất file Word (.docx)
+              </button>
+              <button type="button" class="btn btn-danger btn-lg" id="btnExportPdf" onclick="createFromRaw('pdf')">
+                📕 Xuất file PDF chuẩn in
+              </button>
+            </div>
+          </form>
+
+          <div class="mt-5">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <h5 class="mb-0 text-primary fw-bold">📄 Khung xem trước bố cục văn bản (Trang A4)</h5>
+              <div class="d-flex align-items-center gap-2">
+                <label class="small text-muted mb-0">Thu phóng:</label>
+                <select class="form-select form-select-sm" style="width:auto" id="previewZoom" onchange="applyPreviewZoom()">
+                  <option value="0.75">75%</option>
+                  <option value="0.9">90%</option>
+                  <option value="1" selected>100%</option>
+                </select>
+              </div>
+            </div>
+            <div class="preview-wrapper">
+              <div class="a4-preview-page" id="docPreviewArea"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="text-center mt-4 loader" id="loader">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2 fw-bold text-primary" id="loaderText">Đang xử lý văn bản theo Nghị định 30...</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="presets.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
