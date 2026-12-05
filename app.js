@@ -55,9 +55,7 @@ async function renderUploadPreview() {
       const result = await mammoth.extractRawText({ arrayBuffer });
       const rawText = (result && result.value) ? result.value : "";
       const paras = rawText
-        .split(/
-?
-/)
+        .split(/\r?\n/)
         .map(l => l.trim())
         .filter(Boolean);
 
@@ -177,7 +175,14 @@ function callBackend(action, payload) {
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ action, ...payload })
     })
-      .then(r => r.json())
+      .then(async r => {
+        const text = await r.text();
+        try {
+          return JSON.parse(text);
+        } catch (parseErr) {
+          throw new Error("Phản hồi từ máy chủ không phải JSON hợp lệ: " + text.slice(0, 200));
+        }
+      })
       .then(data => resolve(data))
       .catch(err => reject(err));
   });
@@ -191,7 +196,15 @@ async function uploadAndFormat() {
   try {
     const base64Data = await new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = e => resolve(e.target.result.split(",")[1]);
+      reader.onload = e => {
+        const resultStr = String(e.target.result || "");
+        const parts = resultStr.split(",");
+        if (parts.length < 2) {
+          reject(new Error("Không đọc được dữ liệu Base64 của file."));
+          return;
+        }
+        resolve(parts[1]);
+      };
       reader.onerror = reject;
       reader.readAsDataURL(selectedFile);
     });
@@ -203,7 +216,7 @@ async function uploadAndFormat() {
     const res = await callBackend("uploadFile", {
       base64Data,
       fileName: selectedFile.name,
-      mimeType: selectedFile.type,
+      mimeType: selectedFile.type || "application/octet-stream",
       addTabIndent
     });
 
@@ -222,7 +235,7 @@ async function uploadAndFormat() {
 
 function normalizeNoiNhan(rawText) {
   const lines = (rawText || "")
-    .split("\n")
+    .split(/\r?\n/)
     .map(l => l.trim())
     .filter(Boolean);
 
@@ -403,7 +416,7 @@ function updateLivePreview() {
   const kinhGui = escapeHtml(document.getElementById("kinhGui").value.trim());
   const noiDungRaw = document.getElementById("noiDung").value;
   const noiNhanRaw = document.getElementById("noiNhan").value;
-  const chucVuKy = escapeHtml(document.getElementById("chucVuKy").value.trim().toUpperCase()).replace(/\n/g, "<br>");
+  const chucVuKy = escapeHtml(document.getElementById("chucVuKy").value.trim().toUpperCase()).replace(/\r?\n/g, "<br>");
   const nguoiKy = escapeHtml(document.getElementById("nguoiKy").value.trim());
 
   let leftHtml = "";
@@ -443,7 +456,7 @@ function updateLivePreview() {
     : true;
 
   let bodyHtml = "";
-  noiDungRaw.split("\n").forEach(line => {
+  noiDungRaw.split(/\r?\n/).forEach(line => {
     const hasLeadingTab = /^\t/.test(line);
     const trimmed = line.trim();
     if (!trimmed) return;
@@ -457,7 +470,7 @@ function updateLivePreview() {
   }
 
   const noiNhanLines = noiNhanRaw
-    .split("\n")
+    .split(/\r?\n/)
     .map(s => s.trim())
     .filter(Boolean)
     .map(s => `<div>${escapeHtml(s)}</div>`)
@@ -663,7 +676,6 @@ function deleteSelectedTemplate() {
   templates.splice(idx, 1);
   saveTemplatesList(templates);
 }
-
 
 function insertTabAtCursor(textareaId) {
   const ta = document.getElementById(textareaId);
