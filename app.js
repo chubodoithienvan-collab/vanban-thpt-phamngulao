@@ -17,6 +17,112 @@ function handleFileSelect(input) {
     document.getElementById("fileNameDisplay").innerHTML =
       `<strong class="text-success">Đã chọn: ${escapeHtml(selectedFile.name)}</strong>`;
     document.getElementById("btnProcessFile").disabled = false;
+    const btnPrev = document.getElementById("btnPreviewUpload");
+    if (btnPrev) btnPrev.disabled = false;
+    renderUploadPreview();
+  }
+}
+
+async function renderUploadPreview() {
+  const sectionEl = document.getElementById("uploadPreviewSection");
+  const areaEl = document.getElementById("uploadPreviewArea");
+  const metaEl = document.getElementById("uploadPreviewMeta");
+  if (!sectionEl || !areaEl) return;
+
+  if (!selectedFile) {
+    sectionEl.style.display = "none";
+    return;
+  }
+
+  sectionEl.style.display = "block";
+  const addTab = document.getElementById("uploadAddTabIndent")
+    ? document.getElementById("uploadAddTabIndent").checked
+    : true;
+  const indentCss = addTab ? "text-indent:1.27cm;" : "text-indent:0;";
+  const fileName = selectedFile.name || "";
+  if (metaEl) {
+    metaEl.textContent = `${fileName} • ${addTab ? "Có Tab 1,27cm" : "Không tự động Tab"}`;
+  }
+
+  areaEl.innerHTML = `<p class="nd30-para" style="color:#666;">Đang đọc nội dung xem trước từ file...</p>`;
+
+  try {
+    const isSheet = /\.xlsx?$/i.test(fileName);
+    const isDocx = /\.docx$/i.test(fileName);
+
+    if (isDocx && typeof mammoth !== "undefined") {
+      const arrayBuffer = await selectedFile.arrayBuffer();
+      const result = await mammoth.extractRawText({ arrayBuffer });
+      const rawText = (result && result.value) ? result.value : "";
+      const paras = rawText
+        .split(/
+?
+/)
+        .map(l => l.trim())
+        .filter(Boolean);
+
+      if (paras.length === 0) {
+        areaEl.innerHTML = `<p class="nd30-para" style="color:#888;">File Word không có đoạn văn bản thuần để xem trước. Bạn vẫn có thể bấm "Tự động chuẩn hóa & Tải về".</p>`;
+        return;
+      }
+
+      areaEl.innerHTML = paras
+        .map(p => {
+          const isHeading = /^(I+|V|X|\d+|Điều \d+)\.\s/.test(p);
+          return `<p class="nd30-para ${isHeading ? "nd30-para-bold" : ""}" style="${indentCss}">${escapeHtml(p)}</p>`;
+        })
+        .join("");
+    } else if (isSheet && typeof JSZip !== "undefined") {
+      const arrayBuffer = await selectedFile.arrayBuffer();
+      const zip = await JSZip.loadAsync(arrayBuffer);
+      const sharedStrings = [];
+      const ssFile = zip.file("xl/sharedStrings.xml");
+      if (ssFile) {
+        const ssXml = await ssFile.async("text");
+        const parser = new DOMParser();
+        const docXml = parser.parseFromString(ssXml, "application/xml");
+        docXml.querySelectorAll("si").forEach(si => {
+          const texts = Array.from(si.querySelectorAll("t")).map(t => t.textContent || "");
+          sharedStrings.push(texts.join(""));
+        });
+      }
+
+      const sheetFile = zip.file("xl/worksheets/sheet1.xml");
+      if (!sheetFile) {
+        areaEl.innerHTML = `<p class="nd30-para" style="color:#888;">Không đọc được Sheet 1 để xem trước nhanh. Bạn vẫn có thể bấm "Tự động chuẩn hóa & Tải về".</p>`;
+        return;
+      }
+
+      const sheetXml = await sheetFile.async("text");
+      const parser = new DOMParser();
+      const sDoc = parser.parseFromString(sheetXml, "application/xml");
+      const rows = Array.from(sDoc.querySelectorAll("sheetData row")).slice(0, 35);
+
+      const tableRowsHtml = rows.map(row => {
+        const cells = Array.from(row.querySelectorAll("c")).slice(0, 8).map(c => {
+          const tAttr = c.getAttribute("t");
+          const vEl = c.querySelector("v");
+          let val = vEl ? vEl.textContent : "";
+          if (tAttr === "s") {
+            val = sharedStrings[parseInt(val, 10)] || "";
+          } else if (tAttr === "inlineStr") {
+            const isT = c.querySelector("is t");
+            val = isT ? isT.textContent : "";
+          }
+          return `<td style="border:1px solid #999;padding:4px 6px;font-size:12pt;">${escapeHtml(val)}</td>`;
+        });
+        return `<tr>${cells.join("")}</tr>`;
+      }).join("");
+
+      areaEl.innerHTML = `
+        <div style="font-size:12pt;font-style:italic;margin-bottom:8px;">Xem trước tối đa 35 dòng đầu của bảng tính (khi xuất sẽ chuẩn hóa toàn bộ sheet):</div>
+        <table style="width:100%;border-collapse:collapse;">${tableRowsHtml}</table>
+      `;
+    } else {
+      areaEl.innerHTML = `<p class="nd30-para" style="color:#888;">Định dạng ${escapeHtml(fileName.split(".").pop() || "file")} sẽ được chuyển đổi và chuẩn hóa trực tiếp trên máy chủ khi bấm "Tự động chuẩn hóa & Tải về".</p>`;
+    }
+  } catch (e) {
+    areaEl.innerHTML = `<p class="nd30-para" style="color:#b02a37;">Không thể xem trước cục bộ (${escapeHtml(e.message || e)}). Bạn vẫn có thể bấm "Tự động chuẩn hóa & Tải về".</p>`;
   }
 }
 
@@ -52,7 +158,7 @@ function callBackend(action, payload) {
         .withFailureHandler(err => reject(err));
 
       if (action === "uploadFile") {
-        runner.processUploadedFile(payload.base64Data, payload.fileName, payload.mimeType);
+        runner.processUploadedFile(payload.base64Data, payload.fileName, payload.mimeType, payload.addTabIndent);
       } else if (action === "generateDoc") {
         runner.generateNewDocND30(payload.data);
       } else {
@@ -90,10 +196,15 @@ async function uploadAndFormat() {
       reader.readAsDataURL(selectedFile);
     });
 
+    const addTabIndent = document.getElementById("uploadAddTabIndent")
+      ? document.getElementById("uploadAddTabIndent").checked
+      : true;
+
     const res = await callBackend("uploadFile", {
       base64Data,
       fileName: selectedFile.name,
-      mimeType: selectedFile.type
+      mimeType: selectedFile.type,
+      addTabIndent
     });
 
     if (res && res.success) {
@@ -139,6 +250,7 @@ async function createFromRaw(format) {
     noiNhan: normalizedNN,
     chucVuKy: document.getElementById("chucVuKy").value,
     nguoiKy: document.getElementById("nguoiKy").value,
+    autoAddTab: document.getElementById("autoAddTabIndent") ? document.getElementById("autoAddTabIndent").checked : true,
     format: format
   };
 
@@ -295,8 +407,8 @@ function updateLivePreview() {
   const nguoiKy = escapeHtml(document.getElementById("nguoiKy").value.trim());
 
   let leftHtml = "";
-  if (cqChuQuan) leftHtml += `<div style="font-size:12pt;font-weight:normal;">${cqChuQuan}</div>`;
-  if (cqBanHanh) leftHtml += `<div style="font-size:12pt;font-weight:bold;">${cqBanHanh}</div>`;
+  if (cqChuQuan) leftHtml += `<div style="font-size:11.5pt;font-weight:normal;">${cqChuQuan}</div>`;
+  if (cqBanHanh) leftHtml += `<div style="font-size:11.5pt;font-weight:bold;">${cqBanHanh}</div>`;
   leftHtml += `<div><span class="nd30-line-short"></span></div>`;
   leftHtml += `<div style="font-size:13pt;">Số: ${soHieu}</div>`;
   if (loaiVanBan === "CÔNG VĂN" && trichYeu) {
@@ -305,13 +417,13 @@ function updateLivePreview() {
 
   let rightHtml = "";
   if (currentDonViMode === "DOAN") {
-    rightHtml += `<div style="font-size:12pt;font-weight:bold;">ĐOÀN THANH NIÊN CỘNG SẢN HỒ CHÍ MINH</div>`;
+    rightHtml += `<div style="font-size:11.5pt;font-weight:bold;white-space:nowrap;">ĐOÀN THANH NIÊN CỘNG SẢN HỒ CHÍ MINH</div>`;
     rightHtml += `<div><span class="nd30-line-long"></span></div>`;
   } else if (currentDonViMode === "DANG") {
     rightHtml += `<div style="font-size:12pt;font-weight:bold;">ĐẢNG CỘNG SẢN VIỆT NAM</div>`;
     rightHtml += `<div><span class="nd30-line-short"></span></div>`;
   } else {
-    rightHtml += `<div style="font-size:12pt;font-weight:bold;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>`;
+    rightHtml += `<div style="font-size:11.5pt;font-weight:bold;white-space:nowrap;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>`;
     rightHtml += `<div style="font-size:13pt;font-weight:bold;">Độc lập - Tự do - Hạnh phúc</div>`;
     rightHtml += `<div><span class="nd30-line-long"></span></div>`;
   }
@@ -326,12 +438,19 @@ function updateLivePreview() {
 
   const kinhGuiHtml = kinhGui ? `<div class="nd30-kinh-gui">Kính gửi: ${kinhGui}</div>` : "";
 
+  const autoTabChecked = document.getElementById("autoAddTabIndent")
+    ? document.getElementById("autoAddTabIndent").checked
+    : true;
+
   let bodyHtml = "";
   noiDungRaw.split("\n").forEach(line => {
+    const hasLeadingTab = /^\t/.test(line);
     const trimmed = line.trim();
     if (!trimmed) return;
     const isHeading = /^(I+|V|X|\d+|Điều \d+)\.\s/.test(trimmed);
-    bodyHtml += `<p class="nd30-para ${isHeading ? "nd30-para-bold" : ""}">${escapeHtml(trimmed)}</p>`;
+    const showIndent = autoTabChecked || hasLeadingTab;
+    const tabPrefix = hasLeadingTab ? '<span style="color:#0d6efd;font-weight:bold;">⇥ </span>' : "";
+    bodyHtml += `<p class="nd30-para ${isHeading ? "nd30-para-bold" : ""}" style="${showIndent ? "text-indent:1.27cm;" : "text-indent:0;"}">${tabPrefix}${escapeHtml(trimmed)}</p>`;
   });
   if (!bodyHtml) {
     bodyHtml = `<p class="nd30-para" style="color:#888;">(Nội dung văn bản sẽ hiển thị tại đây khi bạn nhập liệu...)</p>`;
@@ -390,7 +509,8 @@ function collectFormState() {
     presetChucVuIdx: document.getElementById("presetChucVu").value,
     presetNguoiKyVal: document.getElementById("presetNguoiKy").value,
     chucVuKy: document.getElementById("chucVuKy").value,
-    nguoiKy: document.getElementById("nguoiKy").value
+    nguoiKy: document.getElementById("nguoiKy").value,
+    autoAddTab: document.getElementById("autoAddTabIndent") ? document.getElementById("autoAddTabIndent").checked : true
   };
 }
 
@@ -426,6 +546,8 @@ function applyFormState(state) {
 
   document.getElementById("chucVuKy").value = state.chucVuKy ?? "";
   document.getElementById("nguoiKy").value = state.nguoiKy ?? "";
+  const tabCb = document.getElementById("autoAddTabIndent");
+  if (tabCb) tabCb.checked = state.autoAddTab !== undefined ? Boolean(state.autoAddTab) : true;
   updateLivePreview();
 }
 
@@ -541,6 +663,27 @@ function deleteSelectedTemplate() {
   templates.splice(idx, 1);
   saveTemplatesList(templates);
 }
+
+
+function insertTabAtCursor(textareaId) {
+  const ta = document.getElementById(textareaId);
+  if (!ta) return;
+  const start = ta.selectionStart || 0;
+  const end = ta.selectionEnd || 0;
+  const val = ta.value;
+  ta.value = val.slice(0, start) + "\t" + val.slice(end);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = start + 1;
+  updateLivePreview();
+  scheduleAutoSaveDraft();
+}
+
+document.addEventListener("keydown", function(e) {
+  if (e.key === "Tab" && document.activeElement && document.activeElement.id === "noiDung") {
+    e.preventDefault();
+    insertTabAtCursor("noiDung");
+  }
+});
 
 document.addEventListener("DOMContentLoaded", function() {
   renderChucVuOptions("TRUONG", true);
