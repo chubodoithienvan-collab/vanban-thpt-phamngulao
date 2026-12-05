@@ -1,406 +1,349 @@
 // DÁN URL WEB APP GOOGLE APPS SCRIPT CỦA BẠN VÀO ĐÂY (khi chạy độc lập trên GitHub Pages)
-// Nếu chạy trực tiếp bên trong HTML của Google Apps Script, để rỗng "" thì tự dùng google.script.run
-const GAS_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbxSnfPYnqZlALwBgAQS4poG8a51nBRz8nBimPlvxB7XtdrwRZTdi7gPH8eG3xDvq1TlAA/exec";
+const APPS_SCRIPT_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbz8X_Ibb4wE4jY84-3t2qW1_jB6u0V4g9o6R5n7H2k3L1p0Q9s8D7f6/exec";
 
-const STORAGE_KEYS = {
-  DRAFT: "PNL_VB_NOIBO_DRAFT_V1",
-  TEMPLATES: "PNL_VB_NOIBO_TEMPLATES_V1"
-};
-
+let selectedFileBase64 = null;
+let selectedFileName = "";
+let selectedFileMime = "";
+let extractedUploadLines = [];
 let currentDonViMode = "TRUONG";
-let selectedFile = null;
 let draftSaveTimer = null;
 
-function handleFileSelect(input) {
-  if (input.files && input.files[0]) {
-    selectedFile = input.files[0];
-    document.getElementById("fileNameDisplay").innerHTML =
-      `<strong class="text-success">Đã chọn: ${escapeHtml(selectedFile.name)}</strong>`;
-    document.getElementById("btnProcessFile").disabled = false;
-    const btnPrev = document.getElementById("btnPreviewUpload");
-    if (btnPrev) btnPrev.disabled = false;
-    renderUploadPreview();
-  }
+const DRAFT_STORAGE_KEY = "ND30_THPT_PHAM_NGU_LAO_DRAFT_V1";
+const TEMPLATES_STORAGE_KEY = "ND30_THPT_PHAM_NGU_LAO_TEMPLATES_V1";
+const REGISTER_STORAGE_KEY = "ND30_THPT_PHAM_NGU_LAO_OUTGOING_REGISTER_V1";
+
+function isRunningInsideGoogleAppsScript() {
+  return typeof google !== "undefined" && google.script && google.script.run;
 }
 
-async function renderUploadPreview() {
-  const sectionEl = document.getElementById("uploadPreviewSection");
-  const areaEl = document.getElementById("uploadPreviewArea");
-  const metaEl = document.getElementById("uploadPreviewMeta");
-  if (!sectionEl || !areaEl) return;
-
-  if (!selectedFile) {
-    sectionEl.style.display = "none";
-    return;
-  }
-
-  sectionEl.style.display = "block";
-  const addTab = document.getElementById("uploadAddTabIndent")
-    ? document.getElementById("uploadAddTabIndent").checked
-    : true;
-  const indentCss = addTab ? "text-indent:1.27cm;" : "text-indent:0;";
-  const fileName = selectedFile.name || "";
-  if (metaEl) {
-    metaEl.textContent = `${fileName} • ${addTab ? "Có Tab 1,27cm" : "Không tự động Tab"}`;
-  }
-
-  areaEl.innerHTML = `<p class="nd30-para" style="color:#666;">Đang đọc nội dung xem trước từ file...</p>`;
-
-  try {
-    const isSheet = /\.xlsx?$/i.test(fileName);
-    const isDocx = /\.docx$/i.test(fileName);
-
-    if (isDocx && typeof mammoth !== "undefined") {
-      const arrayBuffer = await selectedFile.arrayBuffer();
-      const result = await mammoth.extractRawText({ arrayBuffer });
-      const rawText = (result && result.value) ? result.value : "";
-      const paras = rawText
-        .split(/\r?\n/)
-        .map(l => l.trim())
-        .filter(Boolean);
-
-      if (paras.length === 0) {
-        areaEl.innerHTML = `<p class="nd30-para" style="color:#888;">File Word không có đoạn văn bản thuần để xem trước. Bạn vẫn có thể bấm "Tự động chuẩn hóa & Tải về".</p>`;
-        return;
-      }
-
-      areaEl.innerHTML = paras
-        .map(p => {
-          const isHeading = /^(I+|V|X|\d+|Điều \d+)\.\s/.test(p);
-          return `<p class="nd30-para ${isHeading ? "nd30-para-bold" : ""}" style="${indentCss}">${escapeHtml(p)}</p>`;
-        })
-        .join("");
-    } else if (isSheet && typeof JSZip !== "undefined") {
-      const arrayBuffer = await selectedFile.arrayBuffer();
-      const zip = await JSZip.loadAsync(arrayBuffer);
-      const sharedStrings = [];
-      const ssFile = zip.file("xl/sharedStrings.xml");
-      if (ssFile) {
-        const ssXml = await ssFile.async("text");
-        const parser = new DOMParser();
-        const docXml = parser.parseFromString(ssXml, "application/xml");
-        docXml.querySelectorAll("si").forEach(si => {
-          const texts = Array.from(si.querySelectorAll("t")).map(t => t.textContent || "");
-          sharedStrings.push(texts.join(""));
-        });
-      }
-
-      const sheetFile = zip.file("xl/worksheets/sheet1.xml");
-      if (!sheetFile) {
-        areaEl.innerHTML = `<p class="nd30-para" style="color:#888;">Không đọc được Sheet 1 để xem trước nhanh. Bạn vẫn có thể bấm "Tự động chuẩn hóa & Tải về".</p>`;
-        return;
-      }
-
-      const sheetXml = await sheetFile.async("text");
-      const parser = new DOMParser();
-      const sDoc = parser.parseFromString(sheetXml, "application/xml");
-      const rows = Array.from(sDoc.querySelectorAll("sheetData row")).slice(0, 35);
-
-      const tableRowsHtml = rows.map(row => {
-        const cells = Array.from(row.querySelectorAll("c")).slice(0, 8).map(c => {
-          const tAttr = c.getAttribute("t");
-          const vEl = c.querySelector("v");
-          let val = vEl ? vEl.textContent : "";
-          if (tAttr === "s") {
-            val = sharedStrings[parseInt(val, 10)] || "";
-          } else if (tAttr === "inlineStr") {
-            const isT = c.querySelector("is t");
-            val = isT ? isT.textContent : "";
-          }
-          return `<td style="border:1px solid #999;padding:4px 6px;font-size:12pt;">${escapeHtml(val)}</td>`;
-        });
-        return `<tr>${cells.join("")}</tr>`;
-      }).join("");
-
-      areaEl.innerHTML = `
-        <div style="font-size:12pt;font-style:italic;margin-bottom:8px;">Xem trước tối đa 35 dòng đầu của bảng tính (khi xuất sẽ chuẩn hóa toàn bộ sheet):</div>
-        <table style="width:100%;border-collapse:collapse;">${tableRowsHtml}</table>
-      `;
-    } else {
-      areaEl.innerHTML = `<p class="nd30-para" style="color:#888;">Định dạng ${escapeHtml(fileName.split(".").pop() || "file")} sẽ được chuyển đổi và chuẩn hóa trực tiếp trên máy chủ khi bấm "Tự động chuẩn hóa & Tải về".</p>`;
-    }
-  } catch (e) {
-    areaEl.innerHTML = `<p class="nd30-para" style="color:#b02a37;">Không thể xem trước cục bộ (${escapeHtml(e.message || e)}). Bạn vẫn có thể bấm "Tự động chuẩn hóa & Tải về".</p>`;
-  }
-}
-
-function showLoader(show, message = "Đang xử lý văn bản theo Nghị định 30...") {
-  const loaderEl = document.getElementById("loader");
-  const textEl = document.getElementById("loaderText");
-  if (textEl) textEl.textContent = message;
-  if (loaderEl) loaderEl.style.display = show ? "block" : "none";
-}
-
-function setExportButtonsDisabled(disabled) {
-  ["btnProcessFile", "btnExportDocx", "btnExportPdf"].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.disabled = disabled;
-  });
-}
-
-function downloadBase64File(base64, fileName, mimeType) {
-  const link = document.createElement("a");
-  link.href = `data:${mimeType};base64,${base64}`;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-}
-
-// Gọi backend: ưu tiên google.script.run nếu có, hoặc fetch tới GAS_WEBAPP_URL nếu host trên GitHub
-function callBackend(action, payload) {
+function callBackendAction(payload) {
   return new Promise((resolve, reject) => {
-    if (typeof google !== "undefined" && google.script && google.script.run) {
-      const runner = google.script.run
-        .withSuccessHandler(res => resolve(res))
-        .withFailureHandler(err => reject(err));
-
-      if (action === "uploadFile") {
-        runner.processUploadedFile(payload.base64Data, payload.fileName, payload.mimeType, payload.addTabIndent);
-      } else if (action === "generateDoc") {
-        runner.generateNewDocND30(payload.data);
+    if (isRunningInsideGoogleAppsScript()) {
+      if (payload.action === "uploadFile") {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(reject)
+          .processUploadedFile(payload.base64Data, payload.fileName, payload.mimeType, payload.addTabIndent);
+      } else if (payload.action === "createFromRaw") {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(reject)
+          .createDocFromRawData(payload.data);
       } else {
-        reject(new Error("Action không được hỗ trợ."));
+        reject(new Error("Hành động không hợp lệ: " + payload.action));
       }
       return;
     }
 
-    if (!GAS_WEBAPP_URL) {
-      reject(new Error("Chưa cấu hình GAS_WEBAPP_URL trong file app.js"));
+    if (!APPS_SCRIPT_WEB_APP_URL || APPS_SCRIPT_WEB_APP_URL.includes("DÁN_URL_WEB_APP")) {
+      reject(new Error("Chưa cấu hình URL Web App Google Apps Script trong tệp app.js."));
       return;
     }
 
-    fetch(GAS_WEBAPP_URL, {
+    fetch(APPS_SCRIPT_WEB_APP_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, ...payload })
+      body: JSON.stringify(payload)
     })
-      .then(async r => {
-        const text = await r.text();
-        try {
-          return JSON.parse(text);
-        } catch (parseErr) {
-          throw new Error("Phản hồi từ máy chủ không phải JSON hợp lệ: " + text.slice(0, 200));
+      .then((res) => {
+        if (!res.ok) throw new Error("Lỗi mạng HTTP " + res.status);
+        return res.json();
+      })
+      .then((data) => {
+        if (!data || !data.success) {
+          reject(new Error((data && data.message) || "Xử lý phía máy chủ thất bại."));
+        } else {
+          resolve(data);
         }
       })
-      .then(data => resolve(data))
-      .catch(err => reject(err));
+      .catch(reject);
   });
 }
 
-async function uploadAndFormat() {
-  if (!selectedFile) return;
-  setExportButtonsDisabled(true);
-  showLoader(true, "Đang tải file lên và chuẩn hóa thể thức Nghị định 30...");
-
-  try {
-    const base64Data = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = e => {
-        const resultStr = String(e.target.result || "");
-        const parts = resultStr.split(",");
-        if (parts.length < 2) {
-          reject(new Error("Không đọc được dữ liệu Base64 của file."));
-          return;
-        }
-        resolve(parts[1]);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(selectedFile);
-    });
-
-    const addTabIndent = document.getElementById("uploadAddTabIndent")
-      ? document.getElementById("uploadAddTabIndent").checked
-      : true;
-
-    const res = await callBackend("uploadFile", {
-      base64Data,
-      fileName: selectedFile.name,
-      mimeType: selectedFile.type || "application/octet-stream",
-      addTabIndent
-    });
-
-    if (res && res.success) {
-      downloadBase64File(res.base64, res.fileName, res.mimeType);
-    } else {
-      alert("Lỗi xử lý file: " + (res && res.error ? res.error : "Không rõ lỗi"));
-    }
-  } catch (err) {
-    alert("Lỗi kết nối máy chủ: " + err.toString());
-  } finally {
-    showLoader(false);
-    setExportButtonsDisabled(false);
-  }
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
 }
 
-function normalizeNoiNhan(rawText) {
-  const lines = (rawText || "")
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(Boolean);
-
-  if (lines.length === 0) return "";
-  return lines.map((line, idx) => {
-    const clean = line.replace(/[;.,]+$/g, "").trim();
-    return idx === lines.length - 1 ? clean + "." : clean + ";";
-  }).join("\n");
+function padTwoDigits(num) {
+  const n = parseInt(num, 10);
+  if (isNaN(n)) return String(num || "");
+  return n < 10 ? "0" + n : String(n);
 }
 
-async function createFromRaw(format) {
-  const normalizedNN = normalizeNoiNhan(document.getElementById("noiNhan").value);
-  document.getElementById("noiNhan").value = normalizedNN;
-
-  const data = {
-    donViMode: currentDonViMode,
-    cqChuQuan: document.getElementById("cqChuQuan").value,
-    cqBanHanh: document.getElementById("cqBanHanh").value,
-    loaiVanBan: document.getElementById("loaiVanBan").value,
-    soHieu: document.getElementById("soHieu").value,
-    diaDanhNgay: document.getElementById("diaDanhNgay").value,
-    trichYeu: document.getElementById("trichYeu").value,
-    kinhGui: document.getElementById("kinhGui").value,
-    noiDung: document.getElementById("noiDung").value,
-    noiNhan: normalizedNN,
-    chucVuKy: document.getElementById("chucVuKy").value,
-    nguoiKy: document.getElementById("nguoiKy").value,
-    autoAddTab: document.getElementById("autoAddTabIndent") ? document.getElementById("autoAddTabIndent").checked : true,
-    format: format
-  };
-
-  if (!data.trichYeu.trim() || !data.noiDung.trim()) {
-    alert("Vui lòng nhập Trích yếu và Nội dung văn bản!");
-    return;
-  }
-
-  setExportButtonsDisabled(true);
-  showLoader(true, "Đang dựng văn bản, đánh số trang từ trang 2 và xuất file...");
-  updateLivePreview();
-
-  try {
-    const res = await callBackend("generateDoc", { data });
-    if (res && res.success) {
-      downloadBase64File(res.base64, res.fileName, res.mimeType);
-    } else {
-      alert("Lỗi tạo văn bản: " + (res && res.error ? res.error : "Không rõ lỗi"));
-    }
-  } catch (err) {
-    alert("Lỗi kết nối: " + err.toString());
-  } finally {
-    showLoader(false);
-    setExportButtonsDisabled(false);
-  }
+function formatVietnameseDateStr(day, month, year) {
+  return `ngày ${padTwoDigits(day)} tháng ${padTwoDigits(month)} năm ${year}`;
 }
 
-// --- CHỨC VỤ & NGƯỜI KÝ ---
-function renderChucVuOptions(mode, autoSelectFirst = true) {
-  const selectCV = document.getElementById("presetChucVu");
-  const list = CHUC_VU_PRESETS[mode] || CHUC_VU_PRESETS.TRUONG;
-  selectCV.innerHTML = "";
-
-  list.forEach((item, idx) => {
-    const opt = document.createElement("option");
-    opt.value = String(idx);
-    opt.textContent = item.label;
-    selectCV.appendChild(opt);
-  });
-
-  if (autoSelectFirst && list.length > 0) {
-    selectCV.selectedIndex = 0;
-    applyChucVuByIndex(mode, 0);
-  }
-}
-
-function applyChucVuByIndex(mode, idx) {
-  const list = CHUC_VU_PRESETS[mode] || CHUC_VU_PRESETS.TRUONG;
-  const item = list[idx];
-  const textareaCV = document.getElementById("chucVuKy");
-  const inputNK = document.getElementById("nguoiKy");
-  if (!item) return;
-
-  if (item.value === "__CUSTOM__") {
-    textareaCV.value = "";
-    renderNguoiKyOptions([], true);
-    inputNK.value = "";
-    textareaCV.focus();
-  } else {
-    textareaCV.value = item.value;
-    renderNguoiKyOptions(item.signers || [], true);
-  }
-}
-
-function renderNguoiKyOptions(signers, autoFillFirst = true) {
-  const selectNK = document.getElementById("presetNguoiKy");
-  const inputNK = document.getElementById("nguoiKy");
-  selectNK.innerHTML = "";
-
-  signers.forEach(name => {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    selectNK.appendChild(opt);
-  });
-
-  const optCustom = document.createElement("option");
-  optCustom.value = "__CUSTOM_NAME__";
-  optCustom.textContent = "-- Tự nhập họ tên khác --";
-  selectNK.appendChild(optCustom);
-
-  if (autoFillFirst && signers.length > 0) {
-    selectNK.selectedIndex = 0;
-    inputNK.value = signers[0];
-  } else if (signers.length === 0) {
-    selectNK.value = "__CUSTOM_NAME__";
-  }
-}
-
-function onChucVuChange() {
-  const idx = parseInt(document.getElementById("presetChucVu").value, 10);
-  applyChucVuByIndex(currentDonViMode, idx);
-}
-
-function onNguoiKyChange() {
-  const val = document.getElementById("presetNguoiKy").value;
-  const inputNK = document.getElementById("nguoiKy");
-  if (val === "__CUSTOM_NAME__") {
-    inputNK.value = "";
-    inputNK.focus();
-  } else {
-    inputNK.value = val;
-  }
-}
-
-function setDonViPreset(mode) {
-  currentDonViMode = mode;
-  document.getElementById("btnModeTruong").classList.toggle("active", mode === "TRUONG");
-  document.getElementById("btnModeDang").classList.toggle("active", mode === "DANG");
-  document.getElementById("btnModeDoan").classList.toggle("active", mode === "DOAN");
-
-  const def = DON_VI_DEFAULTS[mode] || DON_VI_DEFAULTS.TRUONG;
-  document.getElementById("cqChuQuan").value = def.cqChuQuan;
-  document.getElementById("cqBanHanh").value = def.cqBanHanh;
-  document.getElementById("noiNhan").value = def.noiNhanMacDinh;
-
-  renderChucVuOptions(mode, true);
+function applyTodayVietnameseDate() {
+  const now = new Date();
+  const dd = padTwoDigits(now.getDate());
+  const mm = padTwoDigits(now.getMonth() + 1);
+  const yyyy = now.getFullYear();
+  const diaDanhEl = document.getElementById("diaDanhNgay");
+  const cur = (diaDanhEl.value || "").trim();
+  const prefixMatch = cur.match(/^([^,]+),/);
+  const place = prefixMatch ? prefixMatch[1].trim() : "Hải Phòng";
+  diaDanhNgayEl.value = `${place}, ngày ${dd} tháng ${mm} năm ${yyyy}`;
   updateLivePreview();
   scheduleAutoSaveDraft();
 }
 
-// --- XEM TRƯỚC A4 ---
-function escapeHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function normalizeDiaDanhNgayField(val) {
+  let s = String(val || "").trim();
+  if (!s) return s;
+
+  s = s.replace(/\bngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})/gi, (_, d, m, y) => {
+    return `ngày ${padTwoDigits(d)} tháng ${padTwoDigits(m)} năm ${y}`;
+  });
+
+  if (!/ngày\s+\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+\d{4}/i.test(s)) {
+    const slashMatch = s.match(/^(?:([^,]+),\s*)?(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (slashMatch) {
+      const place = (slashMatch[1] || "Hải Phòng").trim();
+      s = `${place}, ngày ${padTwoDigits(slashMatch[2])} tháng ${padTwoDigits(slashMatch[3])} năm ${slashMatch[4]}`;
+    }
+  }
+  return s;
+}
+
+function getLoaiVanBanCode(loaiVanBan) {
+  const map = {
+    "KẾ HOẠCH": "KH",
+    "BÁO CÁO": "BC",
+    "TỜ TRÌNH": "TTr",
+    "CÔNG VĂN": "CV",
+    "QUYẾT ĐỊNH": "QĐ",
+    "THÔNG BÁO": "TB"
+  };
+  return map[String(loaiVanBan || "").toUpperCase().trim()] || "VB";
+}
+
+function normalizeSoHieuField(soHieu, loaiVanBan) {
+  let raw = String(soHieu || "").trim();
+  const code = getLoaiVanBanCode(loaiVanBan);
+  const defaultUnit = currentDonViMode === "DOAN" ? "ĐTN" : (currentDonViMode === "DANG" ? "ĐU" : "THPTPNL");
+
+  if (!raw) {
+    return `01/${code}-${defaultUnit}`;
+  }
+
+  raw = raw.replace(/^(\d{1,2})(?=\s*[\/\-])/g, (_, num) => padTwoDigits(num));
+  return raw;
+}
+
+function normalizeBodyLinesND30(rawText) {
+  const lines = String(rawText || "").split(/\r?\n/);
+  const result = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim();
+    if (!line) continue;
+
+    line = line.replace(/\bngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})/gi, (_, d, m, y) => {
+      return `ngày ${padTwoDigits(d)} tháng ${padTwoDigits(m)} năm ${y}`;
+    });
+
+    if (/^(căn cứ|theo)\b/i.test(line) && !/[;:.]$/.test(line)) {
+      line = line + ";";
+    }
+
+    result.push(line);
+  }
+  return result.join("\n");
+}
+
+function normalizeNoiNhanLinesND30(rawText) {
+  const lines = String(rawText || "").split(/\r?\n/);
+  const items = [];
+  for (let i = 0; i < lines.length; i++) {
+    let l = lines[i].trim();
+    if (!l) continue;
+    l = l.replace(/^[•*+–—-]+\s*/, "").trim();
+    if (!l) continue;
+    items.push(l);
+  }
+  if (items.length === 0) return "";
+
+  return items.map((item, idx) => {
+    const isLast = idx === items.length - 1;
+    let clean = item.replace(/[;.]$/, "").trim();
+    if (isLast) {
+      if (!/^lưu\b/i.test(clean)) {
+        clean = "Lưu: " + clean;
+      }
+      return `- ${clean}.`;
+    }
+    return `- ${clean};`;
+  }).join("\n");
+}
+
+function autoNormalizeAllND30() {
+  const loaiEl = document.getElementById("loaiVanBan");
+  const soHieuEl = document.getElementById("soHieu");
+  const diaDanhEl = document.getElementById("diaDanhNgay");
+  const trichYeuEl = document.getElementById("trichYeu");
+  const kinhGuiEl = document.getElementById("kinhGui");
+  const noiDungEl = document.getElementById("noiDung");
+  const noiNhanEl = document.getElementById("noiNhan");
+
+  soHieuEl.value = normalizeSoHieuField(soHieuEl.value, loaiEl.value);
+  diaDanhEl.value = normalizeDiaDanhNgayField(diaDanhEl.value);
+
+  if (trichYeuEl.value.trim()) {
+    let ty = trichYeuEl.value.trim().replace(/\.+$/, "");
+    ty = ty.charAt(0).toUpperCase() + ty.slice(1);
+    trichYeuEl.value = ty;
+  }
+
+  if (kinhGuiEl.value.trim()) {
+    let kg = kinhGuiEl.value.trim();
+    if (!/[;:.]$/.test(kg)) kg += ";";
+    kinhGuiEl.value = kg;
+  }
+
+  noiDungEl.value = normalizeBodyLinesND30(noiDungEl.value);
+  noiNhanEl.value = normalizeNoiNhanLinesND30(noiNhanEl.value);
+
+  updateLivePreview();
+  runComplianceAudit();
+  scheduleAutoSaveDraft();
+}
+
+function insertTabAtCursor(textareaId) {
+  const el = document.getElementById(textareaId);
+  if (!el) return;
+  const start = el.selectionStart || 0;
+  const end = el.selectionEnd || 0;
+  const val = el.value || "";
+  el.value = val.substring(0, start) + "\t" + val.substring(end);
+  el.focus();
+  el.selectionStart = el.selectionEnd = start + 1;
+  updateLivePreview();
+  scheduleAutoSaveDraft();
+}
+
+function runComplianceAudit() {
+  const box = document.getElementById("complianceAuditBox");
+  if (!box) return;
+
+  const cqChuQuan = document.getElementById("cqChuQuan").value.trim();
+  const cqBanHanh = document.getElementById("cqBanHanh").value.trim();
+  const soHieu = document.getElementById("soHieu").value.trim();
+  const diaDanhNgay = document.getElementById("diaDanhNgay").value.trim();
+  const trichYeu = document.getElementById("trichYeu").value.trim();
+  const noiDung = document.getElementById("noiDung").value.trim();
+  const noiNhan = document.getElementById("noiNhan").value.trim();
+  const chucVuKy = document.getElementById("chucVuKy").value.trim();
+  const nguoiKy = document.getElementById("nguoiKy").value.trim();
+
+  const warnings = [];
+  const passed = [];
+
+  if (cqBanHanh) passed.push("Đã có cơ quan ban hành");
+  else warnings.push("Thiếu tên cơ quan ban hành văn bản.");
+
+  if (soHieu && /\d+\/[A-Za-zĐđ]+/.test(soHieu)) {
+    passed.push("Số và ký hiệu văn bản đúng cấu trúc");
+  } else {
+    warnings.push("Số và ký hiệu văn bản chưa rõ ràng (VD: 01/KH-THPTPNL).");
+  }
+
+  if (/ngày\s+\d{2}\s+tháng\s+\d{2}\s+năm\s+\d{4}/i.test(diaDanhNgay)) {
+    passed.push("Địa danh, ngày tháng chuẩn 2 chữ số ngày/tháng");
+  } else {
+    warnings.push("Địa danh, ngày tháng nên chuẩn dạng: 'Hải Phòng, ngày 05 tháng 12 năm 2026'.");
+  }
+
+  if (trichYeu) passed.push("Đã có trích yếu nội dung");
+  else warnings.push("Chưa nhập trích yếu nội dung văn bản.");
+
+  if (noiDung) passed.push("Đã có nội dung chính");
+  else warnings.push("Nội dung văn bản đang trống.");
+
+  if (/lưu\s*:/i.test(noiNhan)) {
+    passed.push("Phần Nơi nhận có mục 'Lưu: VT.'");
+  } else {
+    warnings.push("Phần Nơi nhận nên kết thúc bằng '- Lưu: VT.'.");
+  }
+
+  if (chucVuKy && nguoiKy) {
+    passed.push("Đã đủ chức vụ và họ tên người ký");
+  } else {
+    warnings.push("Còn thiếu quyền hạn/chức vụ hoặc họ tên người ký.");
+  }
+
+  let html = `<div class="fw-bold text-primary mb-1">🔍 Kết quả kiểm tra thể thức Nghị định 30/2020/NĐ-CP:</div>`;
+  if (passed.length > 0) {
+    html += `<div class="small text-success mb-1">✅ Đạt (${passed.length}): ${escapeHtml(passed.join(" • "))}</div>`;
+  }
+  if (warnings.length > 0) {
+    html += `<div class="small text-danger">⚠️ Cần lưu ý (${warnings.length}): ${escapeHtml(warnings.join(" "))}</div>`;
+  } else {
+    html += `<div class="small text-success fw-semibold">🎉 Toàn bộ các mục thể thức cơ bản đã đạt chuẩn!</div>`;
+  }
+  box.innerHTML = html;
+}
+
+// Đảm bảo cơ quan chủ quản và cơ quan ban hành chỉ nằm trên tối đa 2 dòng
+function getLeftTwoLines(rawChuQuan, rawBanHanh) {
+  const line1 = String(rawChuQuan || "").replace(/\r?\n+/g, " ").trim().toUpperCase();
+  const line2 = String(rawBanHanh || "").replace(/\r?\n+/g, " ").trim().toUpperCase();
+  return [line1, line2];
+}
+
+// Linh hoạt tiêu ngữ bên phải (hỗ trợ tối đa 2 dòng tiêu ngữ/khẩu hiệu)
+function getResolvedTieuNgu() {
+  const presetEl = document.getElementById("tieuNguPreset");
+  const customEl = document.getElementById("tieuNguCustom");
+  const selectedPreset = presetEl ? presetEl.value : "AUTO";
+  const rawCustomLines = (customEl ? customEl.value : "")
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+    .slice(0, 2);
+
+  let mode = selectedPreset;
+  if (selectedPreset === "AUTO") {
+    if (currentDonViMode === "DOAN") mode = "DOAN_TNCS";
+    else if (currentDonViMode === "DANG") mode = "DANG_CSVN";
+    else mode = "QUOC_HIEU_TIEU_NGU";
+  }
+
+  let lines = rawCustomLines;
+  if (lines.length === 0) {
+    if (mode === "QUOC_HIEU_TIEU_NGU") {
+      lines = ["Độc lập - Tự do - Hạnh phúc"];
+    } else {
+      lines = [];
+    }
+  }
+  return { mode, lines };
+}
+
+function onTieuNguPresetChange() {
+  const presetVal = document.getElementById("tieuNguPreset").value;
+  const customEl = document.getElementById("tieuNguCustom");
+  if (customEl) {
+    if (presetVal === "QUOC_HIEU_TIEU_NGU" && !customEl.value.trim()) {
+      customEl.value = "Độc lập - Tự do - Hạnh phúc";
+    } else if (presetVal === "TIEU_NGU_TU_DO" && !customEl.value.trim()) {
+      customEl.value = "Đoàn kết - Sáng tạo - Phát triển\nVì học sinh thân yêu";
+    }
+  }
+  updateLivePreview();
+  scheduleAutoSaveDraft();
 }
 
 function applyPreviewZoom() {
   const zoomSelect = document.getElementById("previewZoom");
-  const pageEl = document.getElementById("docPreviewArea");
-  if (!zoomSelect || !pageEl) return;
-  const scale = parseFloat(zoomSelect.value || "1");
-  pageEl.style.transform = `scale(${scale})`;
-  pageEl.style.marginBottom = scale < 1 ? `-${Math.round((1 - scale) * 1123)}px` : "0px";
+  const previewArea = document.getElementById("docPreviewArea");
+  if (!zoomSelect || !previewArea) return;
+  const scale = parseFloat(zoomSelect.value) || 1;
+  previewArea.style.transform = `scale(${scale})`;
+  previewArea.style.marginBottom = scale < 1 ? `${Math.round((scale - 1) * 1123)}px` : "0px";
 }
 
 function updateLivePreview() {
@@ -409,88 +352,102 @@ function updateLivePreview() {
 
   const cqChuQuan = escapeHtml(document.getElementById("cqChuQuan").value.trim().toUpperCase());
   const cqBanHanh = escapeHtml(document.getElementById("cqBanHanh").value.trim().toUpperCase());
-  const loaiVanBan = document.getElementById("loaiVanBan").value;
+  const loaiVanBan = escapeHtml(document.getElementById("loaiVanBan").value.trim().toUpperCase());
   const soHieu = escapeHtml(document.getElementById("soHieu").value.trim() || "..../....");
   const diaDanhNgay = escapeHtml(document.getElementById("diaDanhNgay").value.trim() || "Hải Phòng, ngày ... tháng ... năm 2026");
-  const trichYeu = escapeHtml(document.getElementById("trichYeu").value.trim());
+  const trichYeuRaw = document.getElementById("trichYeu").value.trim();
+  const trichYeu = escapeHtml(trichYeuRaw);
   const kinhGui = escapeHtml(document.getElementById("kinhGui").value.trim());
   const noiDungRaw = document.getElementById("noiDung").value;
   const noiNhanRaw = document.getElementById("noiNhan").value;
-  const chucVuKy = escapeHtml(document.getElementById("chucVuKy").value.trim().toUpperCase()).replace(/\r?\n/g, "<br>");
+  const chucVuKy = escapeHtml(document.getElementById("chucVuKy").value.trim().toUpperCase());
   const nguoiKy = escapeHtml(document.getElementById("nguoiKy").value.trim());
 
+  const leftLines = getLeftTwoLines(
+    document.getElementById("cqChuQuan").value,
+    document.getElementById("cqBanHanh").value
+  );
   let leftHtml = "";
-  if (cqChuQuan) leftHtml += `<div style="font-size:11.5pt;font-weight:normal;">${cqChuQuan}</div>`;
-  if (cqBanHanh) leftHtml += `<div style="font-size:11.5pt;font-weight:bold;">${cqBanHanh}</div>`;
+  if (leftLines[0]) leftHtml += `<div style="font-size:11.5pt;font-weight:normal;">${escapeHtml(leftLines[0])}</div>`;
+  if (leftLines[1]) leftHtml += `<div style="font-size:11.5pt;font-weight:bold;">${escapeHtml(leftLines[1])}</div>`;
   leftHtml += `<div><span class="nd30-line-short"></span></div>`;
   leftHtml += `<div style="font-size:13pt;">Số: ${soHieu}</div>`;
   if (loaiVanBan === "CÔNG VĂN" && trichYeu) {
     leftHtml += `<div style="font-size:12pt;margin-top:4px;">V/v ${trichYeu}</div>`;
   }
 
+  const tnConfig = getResolvedTieuNgu();
   let rightHtml = "";
-  if (currentDonViMode === "DOAN") {
+  if (tnConfig.mode === "DOAN_TNCS") {
     rightHtml += `<div style="font-size:11.5pt;font-weight:bold;white-space:nowrap;">ĐOÀN THANH NIÊN CỘNG SẢN HỒ CHÍ MINH</div>`;
+    if (tnConfig.lines[0]) {
+      rightHtml += `<div style="font-size:12.5pt;font-weight:bold;margin-top:2px;">${escapeHtml(tnConfig.lines[0])}</div>`;
+    }
+    if (tnConfig.lines[1]) {
+      rightHtml += `<div style="font-size:12pt;font-weight:bold;">${escapeHtml(tnConfig.lines[1])}</div>`;
+    }
     rightHtml += `<div><span class="nd30-line-long"></span></div>`;
-  } else if (currentDonViMode === "DANG") {
+  } else if (tnConfig.mode === "DANG_CSVN") {
     rightHtml += `<div style="font-size:12pt;font-weight:bold;">ĐẢNG CỘNG SẢN VIỆT NAM</div>`;
+    if (tnConfig.lines[0]) {
+      rightHtml += `<div style="font-size:12pt;font-weight:bold;margin-top:2px;">${escapeHtml(tnConfig.lines[0])}</div>`;
+    }
     rightHtml += `<div><span class="nd30-line-short"></span></div>`;
+  } else if (tnConfig.mode === "TIEU_NGU_TU_DO") {
+    if (tnConfig.lines[0]) {
+      rightHtml += `<div style="font-size:12.5pt;font-weight:bold;">${escapeHtml(tnConfig.lines[0])}</div>`;
+    }
+    if (tnConfig.lines[1]) {
+      rightHtml += `<div style="font-size:12.5pt;font-weight:bold;">${escapeHtml(tnConfig.lines[1])}</div>`;
+    }
+    rightHtml += `<div><span class="nd30-line-long"></span></div>`;
   } else {
     rightHtml += `<div style="font-size:11.5pt;font-weight:bold;white-space:nowrap;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>`;
-    rightHtml += `<div style="font-size:13pt;font-weight:bold;">Độc lập - Tự do - Hạnh phúc</div>`;
+    if (tnConfig.lines[0]) {
+      rightHtml += `<div style="font-size:13pt;font-weight:bold;">${escapeHtml(tnConfig.lines[0])}</div>`;
+    }
+    if (tnConfig.lines[1]) {
+      rightHtml += `<div style="font-size:12.5pt;font-weight:bold;">${escapeHtml(tnConfig.lines[1])}</div>`;
+    }
     rightHtml += `<div><span class="nd30-line-long"></span></div>`;
   }
   rightHtml += `<div style="font-size:13pt;font-style:italic;margin-top:4px;">${diaDanhNgay}</div>`;
 
-  let titleBlockHtml = "";
+  let titleHtml = "";
   if (loaiVanBan !== "CÔNG VĂN") {
-    titleBlockHtml += `<div class="nd30-title">${escapeHtml(loaiVanBan)}</div>`;
-    if (trichYeu) titleBlockHtml += `<div class="nd30-trich-yeu">${trichYeu}</div>`;
-    titleBlockHtml += `<div style="text-align:center;margin-bottom:10px;"><span class="nd30-line-short"></span></div>`;
+    titleHtml += `<div class="nd30-title">${loaiVanBan}</div>`;
+    if (trichYeu) {
+      titleHtml += `<div class="nd30-trich-yeu">${trichYeu}</div>`;
+      titleHtml += `<div style="text-align:center;"><span class="nd30-line-short"></span></div>`;
+    }
   }
 
-  const kinhGuiHtml = kinhGui ? `<div class="nd30-kinh-gui">Kính gửi: ${kinhGui}</div>` : "";
+  let kinhGuiHtml = "";
+  if (kinhGui) {
+    kinhGuiHtml = `<div class="nd30-kinh-gui">Kính gửi: ${kinhGui}</div>`;
+  }
 
-  const autoTabChecked = document.getElementById("autoAddTabIndent")
-    ? document.getElementById("autoAddTabIndent").checked
-    : true;
-
+  const bodyLines = (noiDungRaw || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   let bodyHtml = "";
-  noiDungRaw.split(/\r?\n/).forEach(line => {
-    const hasLeadingTab = /^\t/.test(line);
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    const isHeading = /^(I+|V|X|\d+|Điều \d+)\.\s/.test(trimmed);
-    const showIndent = autoTabChecked || hasLeadingTab;
-    const tabPrefix = hasLeadingTab ? '<span style="color:#0d6efd;font-weight:bold;">⇥ </span>' : "";
-    bodyHtml += `<p class="nd30-para ${isHeading ? "nd30-para-bold" : ""}" style="${showIndent ? "text-indent:1.27cm;" : "text-indent:0;"}">${tabPrefix}${escapeHtml(trimmed)}</p>`;
-  });
-  if (!bodyHtml) {
-    bodyHtml = `<p class="nd30-para" style="color:#888;">(Nội dung văn bản sẽ hiển thị tại đây khi bạn nhập liệu...)</p>`;
+  if (bodyLines.length === 0) {
+    bodyHtml = `<p class="nd30-para text-muted">[Nội dung văn bản sẽ hiển thị tại đây...]</p>`;
+  } else {
+    bodyHtml = bodyLines
+      .map((line) => {
+        const isHeading = /^(phần\s+(thứ\s+)?[ivx0-9]+|mục\s+[ivx0-9]+|điều\s+\d+|i\.\s|ii\.\s|iii\.\s|iv\.\s|v\.\s)/i.test(line);
+        const cls = isHeading ? "nd30-para nd30-para-bold" : "nd30-para";
+        return `<p class="${cls}">${escapeHtml(line)}</p>`;
+      })
+      .join("");
   }
 
-  const noiNhanLines = noiNhanRaw
-    .split(/\r?\n/)
-    .map(s => s.trim())
-    .filter(Boolean)
-    .map(s => `<div>${escapeHtml(s)}</div>`)
-    .join("");
+  const noiNhanLines = (noiNhanRaw || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const noiNhanHtml = noiNhanLines.length
+    ? noiNhanLines.map((l) => `<div style="line-height:1.25;">${escapeHtml(l)}</div>`).join("")
+    : `<div>- Như trên;</div><div>- Lưu: VT.</div>`;
 
-  const footerHtml = `
-    <table class="nd30-footer-table">
-      <tr>
-        <td class="nd30-footer-left">
-          <div style="font-size:12pt;font-weight:bold;font-style:italic;margin-bottom:3px;">Nơi nhận:</div>
-          ${noiNhanLines}
-        </td>
-        <td class="nd30-footer-right">
-          <div>${chucVuKy}</div>
-          <div style="height:68px;"></div>
-          <div style="font-size:14pt;font-weight:bold;">${nguoiKy}</div>
-        </td>
-      </tr>
-    </table>
-  `;
+  const chucVuLines = (chucVuKy || "HIỆU TRƯỞNG").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const chucVuHtml = chucVuLines.map((l) => `<div>${escapeHtml(l)}</div>`).join("");
 
   previewEl.innerHTML = `
     <table class="nd30-header-table">
@@ -499,19 +456,35 @@ function updateLivePreview() {
         <td>${rightHtml}</td>
       </tr>
     </table>
-    ${titleBlockHtml}
+    ${titleHtml}
     ${kinhGuiHtml}
-    ${bodyHtml}
-    ${footerHtml}
+    <div>${bodyHtml}</div>
+    <table class="nd30-footer-table">
+      <tr>
+        <td class="nd30-footer-left">
+          <div style="font-weight:bold;font-style:italic;margin-bottom:3px;">Nơi nhận:</div>
+          ${noiNhanHtml}
+        </td>
+        <td class="nd30-footer-right">
+          ${chucVuHtml}
+          <div style="height:72px;"></div>
+          <div>${nguoiKy}</div>
+        </td>
+      </tr>
+    </table>
   `;
+  applyPreviewZoom();
 }
 
-// --- BẢN NHÁP TỰ ĐỘNG & MẪU LƯU SẴN ---
 function collectFormState() {
   return {
     donViMode: currentDonViMode,
-    cqChuQuan: document.getElementById("cqChuQuan").value,
-    cqBanHanh: document.getElementById("cqBanHanh").value,
+    cqChuQuan: getLeftTwoLines(document.getElementById("cqChuQuan").value, document.getElementById("cqBanHanh").value)[0],
+    cqBanHanh: getLeftTwoLines(document.getElementById("cqChuQuan").value, document.getElementById("cqBanHanh").value)[1],
+    tieuNguMode: getResolvedTieuNgu().mode,
+    tieuNguLines: getResolvedTieuNgu().lines,
+    tieuNguPreset: document.getElementById("tieuNguPreset") ? document.getElementById("tieuNguPreset").value : "AUTO",
+    tieuNguCustom: document.getElementById("tieuNguCustom") ? document.getElementById("tieuNguCustom").value : "",
     loaiVanBan: document.getElementById("loaiVanBan").value,
     soHieu: document.getElementById("soHieu").value,
     diaDanhNgay: document.getElementById("diaDanhNgay").value,
@@ -519,119 +492,106 @@ function collectFormState() {
     kinhGui: document.getElementById("kinhGui").value,
     noiDung: document.getElementById("noiDung").value,
     noiNhan: document.getElementById("noiNhan").value,
-    presetChucVuIdx: document.getElementById("presetChucVu").value,
-    presetNguoiKyVal: document.getElementById("presetNguoiKy").value,
+    presetChucVu: document.getElementById("presetChucVu").value,
+    presetNguoiKy: document.getElementById("presetNguoiKy").value,
     chucVuKy: document.getElementById("chucVuKy").value,
     nguoiKy: document.getElementById("nguoiKy").value,
-    autoAddTab: document.getElementById("autoAddTabIndent") ? document.getElementById("autoAddTabIndent").checked : true
+    autoAddTabIndent: document.getElementById("autoAddTabIndent").checked
   };
 }
 
 function applyFormState(state) {
   if (!state) return;
-  currentDonViMode = state.donViMode || "TRUONG";
-  document.getElementById("btnModeTruong").classList.toggle("active", currentDonViMode === "TRUONG");
-  document.getElementById("btnModeDang").classList.toggle("active", currentDonViMode === "DANG");
-  document.getElementById("btnModeDoan").classList.toggle("active", currentDonViMode === "DOAN");
-
+  if (state.donViMode) {
+    currentDonViMode = state.donViMode;
+    updateDonViButtons(currentDonViMode);
+  }
   document.getElementById("cqChuQuan").value = state.cqChuQuan ?? "";
   document.getElementById("cqBanHanh").value = state.cqBanHanh ?? "";
+  if (document.getElementById("tieuNguPreset")) document.getElementById("tieuNguPreset").value = state.tieuNguPreset || "AUTO";
+  if (document.getElementById("tieuNguCustom")) document.getElementById("tieuNguCustom").value = state.tieuNguCustom ?? "";
   document.getElementById("loaiVanBan").value = state.loaiVanBan || "KẾ HOẠCH";
   document.getElementById("soHieu").value = state.soHieu ?? "";
-  document.getElementById("diaDanhNgay").value = state.diaDanhNgay ?? "";
+  document.getElementById("diaDanhNgay").value = state.diaDanhNgay ?? "Hải Phòng, ngày 05 tháng 12 năm 2026";
   document.getElementById("trichYeu").value = state.trichYeu ?? "";
   document.getElementById("kinhGui").value = state.kinhGui ?? "";
   document.getElementById("noiDung").value = state.noiDung ?? "";
   document.getElementById("noiNhan").value = state.noiNhan ?? "";
-
-  renderChucVuOptions(currentDonViMode, false);
-  if (state.presetChucVuIdx !== undefined && state.presetChucVuIdx !== "") {
-    document.getElementById("presetChucVu").value = state.presetChucVuIdx;
-    const idx = parseInt(state.presetChucVuIdx, 10);
-    const list = CHUC_VU_PRESETS[currentDonViMode] || CHUC_VU_PRESETS.TRUONG;
-    renderNguoiKyOptions((list[idx] && list[idx].signers) || [], false);
-  }
-  if (state.presetNguoiKyVal) {
-    const selectNK = document.getElementById("presetNguoiKy");
-    const hasOpt = Array.from(selectNK.options).some(o => o.value === state.presetNguoiKyVal);
-    selectNK.value = hasOpt ? state.presetNguoiKyVal : "__CUSTOM_NAME__";
-  }
-
+  if (state.presetChucVu) document.getElementById("presetChucVu").value = state.presetChucVu;
+  if (state.presetNguoiKy) document.getElementById("presetNguoiKy").value = state.presetNguoiKy;
   document.getElementById("chucVuKy").value = state.chucVuKy ?? "";
   document.getElementById("nguoiKy").value = state.nguoiKy ?? "";
-  const tabCb = document.getElementById("autoAddTabIndent");
-  if (tabCb) tabCb.checked = state.autoAddTab !== undefined ? Boolean(state.autoAddTab) : true;
+  if (typeof state.autoAddTabIndent === "boolean") {
+    document.getElementById("autoAddTabIndent").checked = state.autoAddTabIndent;
+  }
   updateLivePreview();
 }
 
 function scheduleAutoSaveDraft() {
-  clearTimeout(draftSaveTimer);
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
   draftSaveTimer = setTimeout(() => {
     try {
-      const payload = { updatedAt: new Date().toISOString(), data: collectFormState() };
-      localStorage.setItem(STORAGE_KEYS.DRAFT, JSON.stringify(payload));
-      const nowStr = new Date().toLocaleTimeString("vi-VN", { hour12: false });
+      const payload = {
+        savedAt: new Date().toLocaleTimeString("vi-VN"),
+        state: collectFormState()
+      };
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
       const statusEl = document.getElementById("draftStatusText");
-      if (statusEl) statusEl.textContent = `💾 Đã tự động lưu nháp lúc ${nowStr}`;
+      if (statusEl) {
+        statusEl.textContent = `💾 Đã tự động lưu nháp lúc ${payload.savedAt}`;
+      }
     } catch (e) {}
-  }, 800);
+  }, 300);
 }
 
 function restoreDraftIfExists() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.DRAFT);
-    if (!raw) return false;
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.data) {
-      applyFormState(parsed.data);
-      const timeLabel = parsed.updatedAt
-        ? new Date(parsed.updatedAt).toLocaleTimeString("vi-VN", { hour12: false })
-        : "trước đó";
+    if (parsed && parsed.state) {
+      applyFormState(parsed.state);
       const statusEl = document.getElementById("draftStatusText");
-      if (statusEl) statusEl.textContent = `💾 Đã khôi phục bản nháp lưu lúc ${timeLabel}`;
-      return true;
+      if (statusEl && parsed.savedAt) {
+        statusEl.textContent = `💾 Đã khôi phục bản nháp lưu lúc ${parsed.savedAt}`;
+      }
     }
   } catch (e) {}
-  return false;
 }
 
 function clearDraftForm() {
-  if (!confirm("Xóa bản nháp hiện tại và đưa form về mặc định?")) return;
-  localStorage.removeItem(STORAGE_KEYS.DRAFT);
+  try {
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch (e) {}
   setDonViPreset("TRUONG");
   document.getElementById("soHieu").value = "";
   document.getElementById("trichYeu").value = "";
   document.getElementById("kinhGui").value = "";
   document.getElementById("noiDung").value = "";
-  updateLivePreview();
   const statusEl = document.getElementById("draftStatusText");
-  if (statusEl) statusEl.textContent = "💾 Bản nháp tự động: Đã làm mới";
+  if (statusEl) statusEl.textContent = "💾 Đã xóa nháp & làm mới form";
+  updateLivePreview();
 }
 
 function getSavedTemplates() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.TEMPLATES);
-    return raw ? JSON.parse(raw) : [];
+    return JSON.parse(localStorage.getItem(TEMPLATES_STORAGE_KEY) || "[]");
   } catch (e) {
     return [];
   }
 }
 
-function saveTemplatesList(list) {
-  localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(list));
-  renderSavedTemplatesDropdown();
-}
-
-function renderSavedTemplatesDropdown() {
-  const select = document.getElementById("savedTemplatesSelect");
-  if (!select) return;
-  const templates = getSavedTemplates();
-  select.innerHTML = `<option value="">-- Chọn mẫu đã lưu (${templates.length}) --</option>`;
-  templates.forEach((tpl, idx) => {
+function renderSavedTemplatesDropdown(selectedName = "") {
+  const selectEl = document.getElementById("savedTemplatesSelect");
+  if (!selectEl) return;
+  const list = getSavedTemplates();
+  selectEl.innerHTML = `<option value="">-- Chọn mẫu đã lưu (${list.length}) --</option>`;
+  list.forEach((tpl) => {
     const opt = document.createElement("option");
-    opt.value = String(idx);
+    opt.value = tpl.name;
     opt.textContent = tpl.name;
-    select.appendChild(opt);
+    if (tpl.name === selectedName) opt.selected = true;
+    selectEl.appendChild(opt);
   });
 }
 
@@ -639,79 +599,444 @@ function saveCurrentAsTemplate() {
   const nameInput = document.getElementById("templateNameInput");
   const name = (nameInput.value || "").trim();
   if (!name) {
-    alert("Vui lòng nhập tên mẫu trước khi lưu.");
+    alert("Vui lòng nhập tên mẫu hay dùng trước khi lưu.");
     nameInput.focus();
     return;
   }
-  const templates = getSavedTemplates();
-  const existingIdx = templates.findIndex(t => t.name.toLowerCase() === name.toLowerCase());
-  const newTemplate = { name, savedAt: new Date().toISOString(), data: collectFormState() };
-
-  if (existingIdx >= 0) {
-    if (!confirm(`Mẫu "${name}" đã tồn tại. Ghi đè?`)) return;
-    templates[existingIdx] = newTemplate;
-  } else {
-    templates.unshift(newTemplate);
-  }
-  saveTemplatesList(templates);
+  const list = getSavedTemplates();
+  const idx = list.findIndex((t) => t.name.toLowerCase() === name.toLowerCase());
+  const entry = { name, state: collectFormState() };
+  if (idx >= 0) list[idx] = entry;
+  else list.unshift(entry);
+  localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(list));
   nameInput.value = "";
+  renderSavedTemplatesDropdown(name);
   alert(`Đã lưu mẫu "${name}".`);
 }
 
 function loadSelectedTemplate() {
-  const idx = parseInt(document.getElementById("savedTemplatesSelect").value, 10);
-  if (isNaN(idx)) return alert("Vui lòng chọn một mẫu.");
-  const tpl = getSavedTemplates()[idx];
-  if (!tpl || !tpl.data) return;
-  applyFormState(tpl.data);
+  const selectEl = document.getElementById("savedTemplatesSelect");
+  const name = selectEl.value;
+  if (!name) {
+    alert("Vui lòng chọn một mẫu đã lưu.");
+    return;
+  }
+  const tpl = getSavedTemplates().find((t) => t.name === name);
+  if (!tpl || !tpl.state) return;
+  applyFormState(tpl.state);
   scheduleAutoSaveDraft();
 }
 
 function deleteSelectedTemplate() {
-  const idx = parseInt(document.getElementById("savedTemplatesSelect").value, 10);
-  if (isNaN(idx)) return alert("Vui lòng chọn mẫu cần xóa.");
-  const templates = getSavedTemplates();
-  const tpl = templates[idx];
-  if (!tpl || !confirm(`Xóa mẫu "${tpl.name}"?`)) return;
-  templates.splice(idx, 1);
-  saveTemplatesList(templates);
+  const selectEl = document.getElementById("savedTemplatesSelect");
+  const name = selectEl.value;
+  if (!name) return;
+  const next = getSavedTemplates().filter((t) => t.name !== name);
+  localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(next));
+  renderSavedTemplatesDropdown();
 }
 
-function insertTabAtCursor(textareaId) {
-  const ta = document.getElementById(textareaId);
-  if (!ta) return;
-  const start = ta.selectionStart || 0;
-  const end = ta.selectionEnd || 0;
-  const val = ta.value;
-  ta.value = val.slice(0, start) + "\t" + val.slice(end);
-  ta.focus();
-  ta.selectionStart = ta.selectionEnd = start + 1;
+function getOutgoingRegister() {
+  try {
+    return JSON.parse(localStorage.getItem(REGISTER_STORAGE_KEY) || "[]");
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveOutgoingRegister(rows) {
+  localStorage.setItem(REGISTER_STORAGE_KEY, JSON.stringify(rows));
+  renderOutgoingRegisterTable();
+}
+
+function addCurrentDocToRegister() {
+  const soHieu = document.getElementById("soHieu").value.trim() || "Chưa cấp số";
+  const diaDanhNgay = document.getElementById("diaDanhNgay").value.trim();
+  const loaiVanBan = document.getElementById("loaiVanBan").value.trim();
+  const trichYeu = document.getElementById("trichYeu").value.trim() || "(Không có trích yếu)";
+  const nguoiKy = document.getElementById("nguoiKy").value.trim();
+  const noiNhan = document.getElementById("noiNhan").value.trim().replace(/\r?\n+/g, "; ");
+
+  const rows = getOutgoingRegister();
+  rows.unshift({
+    id: Date.now(),
+    soHieu,
+    diaDanhNgay,
+    loaiVanBan,
+    trichYeu,
+    nguoiKy,
+    noiNhan
+  });
+  saveOutgoingRegister(rows);
+  alert(`Đã ghi văn bản "${soHieu} - ${trichYeu}" vào Sổ đăng ký văn bản đi.`);
+}
+
+function deleteRegisterRow(id) {
+  const rows = getOutgoingRegister().filter((r) => r.id !== id);
+  saveOutgoingRegister(rows);
+}
+
+function clearOutgoingRegister() {
+  if (!confirm("Xóa toàn bộ dữ liệu trong Sổ đăng ký văn bản đi?")) return;
+  saveOutgoingRegister([]);
+}
+
+function renderOutgoingRegisterTable() {
+  const tbody = document.getElementById("outgoingRegisterBody");
+  if (!tbody) return;
+  const rows = getOutgoingRegister();
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4">Chưa có bản ghi nào trong Sổ đăng ký văn bản đi.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows
+    .map((r, i) => `
+      <tr>
+        <td class="text-center">${i + 1}</td>
+        <td class="fw-semibold">${escapeHtml(r.soHieu)}</td>
+        <td>${escapeHtml(r.diaDanhNgay)}</td>
+        <td><strong>${escapeHtml(r.loaiVanBan)}</strong>: ${escapeHtml(r.trichYeu)}</td>
+        <td>${escapeHtml(r.nguoiKy)}</td>
+        <td>${escapeHtml(r.noiNhan)}</td>
+        <td class="text-center">
+          <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteRegisterRow(${r.id})">Xóa</button>
+        </td>
+      </tr>
+    `)
+    .join("");
+}
+
+function exportOutgoingRegisterCsv() {
+  const rows = getOutgoingRegister();
+  if (!rows.length) {
+    alert("Sổ đăng ký văn bản đi hiện đang trống.");
+    return;
+  }
+  const headers = ["STT", "Số và ký hiệu", "Ngày, tháng ban hành", "Loại văn bản", "Trích yếu nội dung", "Người ký", "Nơi nhận"];
+  const csvLines = [
+    headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(",")
+  ];
+  rows.forEach((r, idx) => {
+    const line = [
+      idx + 1,
+      r.soHieu,
+      r.diaDanhNgay,
+      r.loaiVanBan,
+      r.trichYeu,
+      r.nguoiKy,
+      r.noiNhan
+    ].map((cell) => `"${String(cell || "").replace(/"/g, '""')}"`).join(",");
+    csvLines.push(line);
+  });
+  const blob = new Blob(["\uFEFF" + csvLines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "So_Dang_Ky_Van_Ban_Di_ND30.csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function populateSelectOptions(selectEl, items, placeholderText) {
+  selectEl.innerHTML = "";
+  if (placeholderText) {
+    const ph = document.createElement("option");
+    ph.value = "";
+    ph.textContent = placeholderText;
+    selectEl.appendChild(ph);
+  }
+  items.forEach((item) => {
+    const opt = document.createElement("option");
+    opt.value = item.value;
+    opt.textContent = item.label;
+    selectEl.appendChild(opt);
+  });
+}
+
+function initSignerDropdowns() {
+  const cvSelect = document.getElementById("presetChucVu");
+  const nkSelect = document.getElementById("presetNguoiKy");
+
+  populateSelectOptions(cvSelect, CHUC_VU_PRESETS, "-- Chọn nhanh quyền hạn / chức vụ --");
+  populateSelectOptions(nkSelect, NGUOI_KY_PRESETS, "-- Chọn nhanh họ tên người ký --");
+
+  cvSelect.value = "HIỆU TRƯỞNG";
+  nkSelect.value = "Đoàn Thanh Tùng";
+  onChucVuChange();
+  onNguoiKyChange();
+}
+
+function onChucVuChange() {
+  const cvVal = document.getElementById("presetChucVu").value;
+  const cvTextarea = document.getElementById("chucVuKy");
+  if (cvVal) {
+    cvTextarea.value = cvVal;
+  }
+}
+
+function onNguoiKyChange() {
+  const nkVal = document.getElementById("presetNguoiKy").value;
+  const nkInput = document.getElementById("nguoiKy");
+  if (nkVal) {
+    nkInput.value = nkVal;
+  }
+}
+
+function updateDonViButtons(mode) {
+  document.getElementById("btnModeTruong").classList.remove("active");
+  document.getElementById("btnModeDang").classList.remove("active");
+  document.getElementById("btnModeDoan").classList.remove("active");
+
+  if (mode === "DOAN") {
+    document.getElementById("btnModeDoan").classList.add("active");
+  } else if (mode === "DANG") {
+    document.getElementById("btnModeDang").classList.add("active");
+  } else {
+    document.getElementById("btnModeTruong").classList.add("active");
+  }
+}
+
+function setDonViPreset(mode) {
+  currentDonViMode = mode;
+  const preset = DON_VI_DEFAULTS[mode] || DON_VI_DEFAULTS.TRUONG;
+
+  updateDonViButtons(mode);
+
+  document.getElementById("cqChuQuan").value = preset.cqChuQuan;
+  document.getElementById("cqBanHanh").value = preset.cqBanHanh;
+  document.getElementById("noiNhan").value = preset.noiNhan;
+  document.getElementById("presetChucVu").value = preset.defaultChucVu;
+  document.getElementById("chucVuKy").value = preset.defaultChucVu;
+  if (preset.defaultNguoiKy) {
+    document.getElementById("presetNguoiKy").value = preset.defaultNguoiKy;
+    document.getElementById("nguoiKy").value = preset.defaultNguoiKy;
+  }
+
   updateLivePreview();
   scheduleAutoSaveDraft();
 }
 
-document.addEventListener("keydown", function(e) {
-  if (e.key === "Tab" && document.activeElement && document.activeElement.id === "noiDung") {
-    e.preventDefault();
-    insertTabAtCursor("noiDung");
-  }
-});
+function handleFileSelect(input) {
+  const file = input.files[0];
+  if (!file) return;
 
-document.addEventListener("DOMContentLoaded", function() {
-  renderChucVuOptions("TRUONG", true);
+  selectedFileName = file.name;
+  selectedFileMime = file.type || "application/octet-stream";
+  document.getElementById("fileNameDisplay").innerHTML =
+    `Đã chọn tệp: <strong class="text-success">${escapeHtml(file.name)}</strong>`;
+  document.getElementById("btnProcessFile").disabled = false;
+  document.getElementById("btnPreviewUpload").disabled = false;
+  extractedUploadLines = [];
+
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    const dataUrl = e.target.result;
+    selectedFileBase64 = dataUrl.split(",")[1];
+    extractLinesFromUploadedFile(file, e.target.result).then(() => {
+      renderUploadPreview();
+    }).catch(() => {
+      extractedUploadLines = [`(Đã nạp tệp "${file.name}". Nhấn "Tự động chuẩn hóa & Tải về" để xử lý trực tiếp trên máy chủ.)`];
+      renderUploadPreview();
+    });
+  };
+  reader.readAsDataURL(file);
+}
+
+function extractLinesFromUploadedFile(file) {
+  return new Promise((resolve, reject) => {
+    const lower = file.name.toLowerCase();
+    const arrayReader = new FileReader();
+
+    arrayReader.onload = function (ev) {
+      const buf = ev.target.result;
+      try {
+        if (lower.endsWith(".docx") && typeof mammoth !== "undefined") {
+          mammoth.extractRawText({ arrayBuffer: buf })
+            .then((res) => {
+              extractedUploadLines = (res.value || "")
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .filter(Boolean);
+              resolve(extractedUploadLines);
+            })
+            .catch(reject);
+        } else if (lower.endsWith(".xlsx") && typeof JSZip !== "undefined") {
+          JSZip.loadAsync(buf).then((zip) => {
+            const strings = [];
+            const sharedFile = zip.file("xl/sharedStrings.xml");
+            const tasks = [];
+            if (sharedFile) {
+              tasks.push(
+                sharedFile.async("string").then((xmlStr) => {
+                  const matches = xmlStr.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || [];
+                  matches.forEach((m) => {
+                    const txt = m.replace(/<[^>]+>/g, "").trim();
+                    if (txt) strings.push(txt);
+                  });
+                })
+              );
+            }
+            Promise.all(tasks).then(() => {
+              extractedUploadLines = strings.length
+                ? strings
+                : [`(File Excel "${file.name}" sẵn sàng chuyển đổi sang Google Sheets chuẩn NĐ 30.)`];
+              resolve(extractedUploadLines);
+            });
+          }).catch(reject);
+        } else {
+          extractedUploadLines = [`(Tệp "${file.name}" đã sẵn sàng chuẩn hóa thể thức Nghị định 30/2020/NĐ-CP.)`];
+          resolve(extractedUploadLines);
+        }
+      } catch (err) {
+        reject(err);
+      }
+    };
+    arrayReader.onerror = reject;
+    arrayReader.readAsArrayBuffer(file);
+  });
+}
+
+function renderUploadPreview() {
+  if (!selectedFileName) return;
+  const section = document.getElementById("uploadPreviewSection");
+  const area = document.getElementById("uploadPreviewArea");
+  const meta = document.getElementById("uploadPreviewMeta");
+  const addTab = document.getElementById("uploadAddTabIndent").checked;
+
+  section.style.display = "block";
+  meta.textContent = `${selectedFileName} • ${addTab ? "Có thụt lề 1,27cm" : "Giữ lề gốc"}`;
+
+  const lines = extractedUploadLines.length
+    ? extractedUploadLines
+    : [`(Đang đọc nội dung tệp ${selectedFileName}...)`];
+
+  area.innerHTML = lines
+    .slice(0, 80)
+    .map((line) => {
+      const indentStyle = addTab ? "text-indent:1.27cm;" : "text-indent:0;";
+      return `<p style="text-align:justify;${indentStyle}font-size:14pt;margin-bottom:8px;">${escapeHtml(line)}</p>`;
+    })
+    .join("");
+}
+
+function triggerBase64Download(base64Data, fileName, mimeType) {
+  const byteChars = atob(base64Data);
+  const byteNumbers = new Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    byteNumbers[i] = byteChars.charCodeAt(i);
+  }
+  const byteArray = new Uint8Array(byteNumbers);
+  const blob = new Blob([byteArray], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function showLoader(text) {
+  document.getElementById("loaderText").textContent = text || "Đang xử lý văn bản theo Nghị định 30...";
+  document.getElementById("loader").style.display = "block";
+}
+
+function hideLoader() {
+  document.getElementById("loader").style.display = "none";
+}
+
+function uploadAndFormat() {
+  if (!selectedFileBase64) {
+    alert("Vui lòng chọn file trước!");
+    return;
+  }
+  const addTabIndent = document.getElementById("uploadAddTabIndent").checked;
+  showLoader("Đang chuẩn hóa file theo Nghị định 30/2020/NĐ-CP...");
+  document.getElementById("btnProcessFile").disabled = true;
+
+  callBackendAction({
+    action: "uploadFile",
+    base64Data: selectedFileBase64,
+    fileName: selectedFileName,
+    mimeType: selectedFileMime,
+    addTabIndent
+  })
+    .then((res) => {
+      hideLoader();
+      document.getElementById("btnProcessFile").disabled = false;
+      triggerBase64Download(res.base64Data, res.fileName, res.mimeType);
+      alert("Đã chuẩn hóa xong và tải tệp về máy!");
+    })
+    .catch((err) => {
+      hideLoader();
+      document.getElementById("btnProcessFile").disabled = false;
+      alert("Lỗi xử lý tệp: " + err.message);
+    });
+}
+
+function createFromRaw(outputFormat) {
+  const formState = collectFormState();
+  if (!formState.noiDung.trim()) {
+    alert("Vui lòng nhập nội dung văn bản trước khi xuất file.");
+    return;
+  }
+
+  const payloadData = {
+    ...formState,
+    autoAddTab: formState.autoAddTabIndent,
+    outputFormat: outputFormat || "docx"
+  };
+
+  showLoader(outputFormat === "pdf" ? "Đang xuất file PDF chuẩn Nghị định 30..." : "Đang xuất file Word (.docx) chuẩn Nghị định 30...");
+  document.getElementById("btnExportDocx").disabled = true;
+  document.getElementById("btnExportPdf").disabled = true;
+
+  callBackendAction({
+    action: "createFromRaw",
+    data: payloadData
+  })
+    .then((res) => {
+      hideLoader();
+      document.getElementById("btnExportDocx").disabled = false;
+      document.getElementById("btnExportPdf").disabled = false;
+      triggerBase64Download(res.base64Data, res.fileName, res.mimeType);
+    })
+    .catch((err) => {
+      hideLoader();
+      document.getElementById("btnExportDocx").disabled = false;
+      document.getElementById("btnExportPdf").disabled = false;
+      alert("Lỗi xuất văn bản: " + err.message);
+    });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initSignerDropdowns();
+  setDonViPreset("TRUONG");
   renderSavedTemplatesDropdown();
-  const restored = restoreDraftIfExists();
-  if (!restored) updateLivePreview();
+  renderOutgoingRegisterTable();
+  restoreDraftIfExists();
+  updateLivePreview();
+  runComplianceAudit();
 
-  const formEl = document.getElementById("rawForm");
-  if (formEl) {
-    formEl.addEventListener("input", () => {
-      updateLivePreview();
-      scheduleAutoSaveDraft();
-    });
-    formEl.addEventListener("change", () => {
-      updateLivePreview();
-      scheduleAutoSaveDraft();
-    });
-  }
+  const watchedIds = [
+    "cqChuQuan", "cqBanHanh", "tieuNguPreset", "tieuNguCustom",
+    "loaiVanBan", "soHieu", "diaDanhNgay", "trichYeu", "kinhGui",
+    "noiDung", "noiNhan", "chucVuKy", "nguoiKy"
+  ];
+  watchedIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("input", () => {
+        updateLivePreview();
+        scheduleAutoSaveDraft();
+      });
+      el.addEventListener("change", () => {
+        updateLivePreview();
+        scheduleAutoSaveDraft();
+      });
+    }
+  });
 });
