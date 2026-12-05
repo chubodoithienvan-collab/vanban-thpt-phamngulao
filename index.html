@@ -76,16 +76,22 @@
       margin-bottom: 14px;
     }
     .nd30-header-table td {
-  vertical-align: top;
-  text-align: center;
-  padding: 0 2px;
-}
-.nd30-header-table td:first-child {
-  width: 46%;
-}
-.nd30-header-table td:last-child {
-  width: 54%;
-}
+      vertical-align: top;
+      text-align: center;
+      padding: 0 2px;
+    }
+    .nd30-header-table td:first-child {
+      width: 46%;
+    }
+    .nd30-header-table td:last-child {
+      width: 54%;
+    }
+    .nd30-line-short {
+      display: inline-block;
+      border-top: 1.5px solid #000;
+      width: 80px;
+      margin: 4px 0;
+    }
     .nd30-line-long {
       display: inline-block;
       border-top: 1.5px solid #000;
@@ -174,10 +180,32 @@
             <input type="file" id="fileInput" accept=".doc,.docx,.xls,.xlsx" style="display:none" onchange="handleFileSelect(this)">
           </div>
 
-          <div class="text-center mt-4">
+          <div class="mt-3 d-flex justify-content-center">
+            <div class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="uploadAddTabIndent" checked onchange="renderUploadPreview()">
+              <label class="form-check-label fw-semibold" for="uploadAddTabIndent">
+                Thêm lùi đầu dòng (Tab 1,27cm) cho các đoạn văn bản trước khi xuất
+              </label>
+            </div>
+          </div>
+
+          <div class="text-center mt-4 d-flex flex-wrap justify-content-center gap-2">
+            <button type="button" class="btn btn-outline-primary btn-lg" id="btnPreviewUpload" onclick="renderUploadPreview()" disabled>
+              👁️ Xem trước trước khi xuất
+            </button>
             <button class="btn btn-primary btn-lg px-5" id="btnProcessFile" onclick="uploadAndFormat()" disabled>
               ⚙️ Tự động chuẩn hóa &amp; Tải về
             </button>
+          </div>
+
+          <div class="mt-4" id="uploadPreviewSection" style="display:none;">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <h5 class="mb-0 text-primary fw-bold">📄 Khung xem trước nội dung file tải lên (Chuẩn NĐ 30)</h5>
+              <span class="badge bg-info text-dark" id="uploadPreviewMeta"></span>
+            </div>
+            <div class="preview-wrapper">
+              <div class="a4-preview-page" id="uploadPreviewArea"></div>
+            </div>
           </div>
         </div>
 
@@ -238,7 +266,7 @@
               </div>
               <div class="col-md-6">
                 <label class="form-label fw-bold">Cơ quan ban hành văn bản</label>
-                <input type="text" class="form-control" id="cqBanHanh" value="TRƯỜNG TRUNG HỌC PHỔ THÔNG PHẠM NGŨ LÃO">
+                <input type="text" class="form-control" id="cqBanHanh" value="TRƯỜNG THPT PHẠM NGŨ LÃO">
               </div>
 
               <div class="col-md-4">
@@ -272,7 +300,20 @@
               </div>
 
               <div class="col-12">
-                <label class="form-label fw-bold">Nội dung thô (Mỗi đoạn xuống dòng một lần)</label>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                  <label class="form-label fw-bold mb-0">Nội dung thô (Mỗi đoạn xuống dòng một lần)</label>
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="insertTabAtCursor('noiDung')">
+                      ⇥ Chèn phím Tab
+                    </button>
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" id="autoAddTabIndent" checked onchange="updateLivePreview(); scheduleAutoSaveDraft();">
+                      <label class="form-check-label small fw-semibold" for="autoAddTabIndent">
+                        Tự động thêm Tab đầu đoạn (1,27cm) khi xuất
+                      </label>
+                    </div>
+                  </div>
+                </div>
                 <textarea class="form-control" id="noiDung" rows="7" placeholder="Dán nội dung thô vào đây..."></textarea>
               </div>
 
@@ -340,6 +381,8 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
 <script src="presets.js"></script>
 <script src="app.js"></script>
 </body>
