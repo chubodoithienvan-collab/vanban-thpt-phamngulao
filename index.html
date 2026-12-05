@@ -152,7 +152,7 @@
     <div class="card-header text-center">
       <h4 class="mb-1 fw-bold">HỆ THỐNG SOẠN THẢO VĂN BẢN NỘI BỘ</h4>
       <div class="fw-semibold text-uppercase">TRƯỜNG THPT PHẠM NGŨ LÃO</div>
-      <small class="opacity-90">Tự động hóa định dạng, đánh số trang từ trang 2 &amp; xuất file theo Nghị định 30/2020/NĐ-CP</small>
+      <small class="opacity-90">Tự động hóa định dạng, đánh số trang từ trang 2 & xuất file theo Nghị định 30/2020/NĐ-CP</small>
     </div>
 
     <div class="card-body p-4">
@@ -164,7 +164,12 @@
         </li>
         <li class="nav-item" role="presentation">
           <button class="nav-link" id="raw-tab" data-bs-toggle="tab" data-bs-target="#raw" type="button">
-            ✍️ 2. Nhập nội dung thô &amp; Xem trước
+            ✍️ 2. Soạn thảo & Tự động hóa
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="register-tab" data-bs-toggle="tab" data-bs-target="#register" type="button">
+            📒 3. Sổ đăng ký & Kiểm tra NĐ 30
           </button>
         </li>
       </ul>
@@ -194,7 +199,7 @@
               👁️ Xem trước trước khi xuất
             </button>
             <button class="btn btn-primary btn-lg px-5" id="btnProcessFile" onclick="uploadAndFormat()" disabled>
-              ⚙️ Tự động chuẩn hóa &amp; Tải về
+              ⚙️ Tự động chuẩn hóa & Tải về
             </button>
           </div>
 
@@ -226,13 +231,31 @@
             </div>
           </div>
 
+          <!-- Thanh tự động hóa thể thức NĐ 30 -->
+          <div class="alert alert-info border-0 py-2 px-3 mb-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <div class="small">
+                <strong>⚡ Tự động hóa chuyên nghiệp (Nghị định 30/2020/NĐ-CP):</strong>
+                Tự chuẩn số 01–09, ngày <10 & tháng 01–02 thêm số 0, ký hiệu loại VB, dấu câu Căn cứ & Nơi nhận.
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-primary" onclick="autoNormalizeAllND30()">
+                  ✨ Tự động chuẩn hóa toàn bộ form
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="applyTodayVietnameseDate()">
+                  📅 Điền ngày hôm nay
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Bản nháp tự động & Mẫu hay dùng -->
           <div class="card bg-light border-0 mb-3">
             <div class="card-body py-2 px-3">
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                 <small class="text-muted fw-semibold" id="draftStatusText">💾 Bản nháp tự động: Sẵn sàng</small>
                 <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearDraftForm()">
-                  🗑️ Xóa nháp &amp; Làm mới form
+                  🗑️ Xóa nháp & Làm mới form
                 </button>
               </div>
               <div class="row g-2 align-items-center">
@@ -261,12 +284,28 @@
           <form id="rawForm">
             <div class="row g-3">
               <div class="col-md-6">
-                <label class="form-label fw-bold">Cơ quan chủ quản (Cấp trên)</label>
+                <label class="form-label fw-bold">Cơ quan chủ quản (Dòng 1 bên trái)</label>
                 <input type="text" class="form-control" id="cqChuQuan" value="SỞ GIÁO DỤC VÀ ĐÀO TẠO HẢI PHÒNG">
               </div>
               <div class="col-md-6">
-                <label class="form-label fw-bold">Cơ quan ban hành văn bản</label>
+                <label class="form-label fw-bold">Cơ quan ban hành văn bản (Dòng 2 bên trái)</label>
                 <input type="text" class="form-control" id="cqBanHanh" value="TRƯỜNG THPT PHẠM NGŨ LÃO">
+              </div>
+
+              <div class="col-md-6">
+                <label class="form-label fw-bold">Mẫu tiêu ngữ / Quốc hiệu (Linh hoạt bên phải)</label>
+                <select class="form-select" id="tieuNguPreset" onchange="onTieuNguPresetChange()">
+                  <option value="AUTO">Tự động theo khối (Trường / Đảng / Đoàn)</option>
+                  <option value="QUOC_HIEU_TIEU_NGU">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM / Độc lập - Tự do - Hạnh phúc</option>
+                  <option value="DOAN_TNCS">ĐOÀN THANH NIÊN CỘNG SẢN HỒ CHÍ MINH (Tiêu ngữ 2 dòng)</option>
+                  <option value="DANG_CSVN">ĐẢNG CỘNG SẢN VIỆT NAM</option>
+                  <option value="TIEU_NGU_TU_DO">Tự nhập tiêu ngữ 2 dòng tùy biến...</option>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label fw-bold">Tiêu ngữ / Khẩu hiệu (Tối đa 2 dòng, cách nhau bởi Enter)</label>
+                <textarea class="form-control" id="tieuNguCustom" rows="2" placeholder="VD: Độc lập - Tự do - Hạnh phúc
+Hoặc: Xung kích - Tình nguyện - Sáng tạo"></textarea>
               </div>
 
               <div class="col-md-4">
@@ -341,8 +380,11 @@
             </div>
 
             <div class="text-center mt-4 d-flex flex-wrap justify-content-center gap-2">
-              <button type="button" class="btn btn-outline-primary btn-lg" onclick="updateLivePreview()">
-                👁️ Làm mới xem trước
+              <button type="button" class="btn btn-outline-primary btn-lg" onclick="updateLivePreview(); runComplianceAudit();">
+                👁️ Xem trước & Kiểm tra NĐ 30
+              </button>
+              <button type="button" class="btn btn-info text-dark fw-bold btn-lg" onclick="addCurrentDocToRegister()">
+                📒 Ghi vào Sổ VB đi
               </button>
               <button type="button" class="btn btn-success btn-lg" id="btnExportDocx" onclick="createFromRaw('docx')">
                 📄 Xuất file Word (.docx)
@@ -353,7 +395,13 @@
             </div>
           </form>
 
-          <div class="mt-5">
+          <div class="mt-4">
+            <div class="p-3 bg-light border-start border-4 border-primary rounded" id="complianceAuditBox">
+              <strong class="text-primary">🔍 Kiểm tra thể thức Nghị định 30/2020/NĐ-CP:</strong> Nhập nội dung và bấm "Xem trước & Kiểm tra NĐ 30" để rà soát tự động.
+            </div>
+          </div>
+
+          <div class="mt-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
               <h5 class="mb-0 text-primary fw-bold">📄 Khung xem trước bố cục văn bản (Trang A4)</h5>
               <div class="d-flex align-items-center gap-2">
@@ -368,6 +416,42 @@
             <div class="preview-wrapper">
               <div class="a4-preview-page" id="docPreviewArea"></div>
             </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: SỔ ĐĂNG KÝ VĂN BẢN ĐI (PHỤ LỤC IV NĐ 30) -->
+        <div class="tab-pane fade" id="register" role="tabpanel">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <h5 class="mb-0 text-primary fw-bold">📒 Sổ đăng ký văn bản đi (Mẫu Phụ lục IV - NĐ 30/2020/NĐ-CP)</h5>
+              <small class="text-muted">Tự động lưu trên trình duyệt & xuất file CSV mở bằng Excel / Google Sheets</small>
+            </div>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-sm btn-success" onclick="exportOutgoingRegisterCsv()">
+                📥 Xuất Sổ VB đi (.csv)
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearOutgoingRegister()">
+                🗑️ Xóa sổ
+              </button>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-bordered table-hover table-sm align-middle bg-white">
+              <thead class="table-primary text-center">
+                <tr>
+                  <th>STT</th>
+                  <th>Số, ký hiệu</th>
+                  <th>Ngày tháng</th>
+                  <th>Loại VB & Trích yếu</th>
+                  <th>Người ký</th>
+                  <th>Nơi nhận</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="outgoingRegisterBody">
+                <tr><td colspan="7" class="text-center text-muted py-4">Chưa có bản ghi nào trong Sổ đăng ký văn bản đi.</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
